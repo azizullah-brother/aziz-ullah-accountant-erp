@@ -12,7 +12,7 @@ const blank=()=>({accounts:[
 parties:[],products:[],vouchers:[],invoices:[],expenses:[],cheques:[],transfers:[],currencies:[],stockMoves:[],settings:{business:'Aziz Ullah & Brother',fyStart:'07-01'},});
 let db;try{db=JSON.parse(localStorage.getItem(KEY))||blank()}catch(e){db=blank()}
 for(const [k,v] of Object.entries(blank()))if(db[k]===undefined)db[k]=v;
-let partyCodeMax=0;db.parties.forEach(p=>{let m=String(p.code||'').match(/^PTY-(\\d+)$/);if(m)partyCodeMax=Math.max(partyCodeMax,Number(m[1]))});db.parties.forEach(p=>{if(!p.code){partyCodeMax++;p.code='PTY-'+String(partyCodeMax).padStart(4,'0')}});
+let partyCodeMax=0;db.parties.forEach(p=>{let m=String(p.code||'').match(/^PTY-(\d+)$/);if(m)partyCodeMax=Math.max(partyCodeMax,Number(m[1]))});db.parties.forEach(p=>{if(!p.code){partyCodeMax++;p.code='PTY-'+String(partyCodeMax).padStart(4,'0')}});
 let page='dashboard';
 const menu=[['Dashboard','dashboard'],['Chart of Accounts','accounts'],['Party Ledger','parties'],['Journal Voucher','journal'],['Cash & Bank','cash'],['Sales Invoices','sales'],['Purchase Invoices','purchase'],['Expenses','expenses'],['Products & Stock','stock'],['Cheques','cheques'],['Foreign Currency','currency'],['Financial Reports','reports'],['Backup & Settings','backup']];
 const $=id=>document.getElementById(id),fmt=n=>'Rs. '+Number(n||0).toLocaleString('en-PK',{maximumFractionDigits:2}),num=v=>Number(v||0),today=()=>new Date().toISOString().slice(0,10);
@@ -139,7 +139,7 @@ if(!Array.isArray(db.ledgerHeads))db.ledgerHeads=[];
 if(!Array.isArray(db.fclStocks))db.fclStocks=[];
 /* Sync party ledgers created under New Ledger A/C into Party Account Ledger */
 let partyLedgerMigrationChanged=false;
-db.ledgerHeads.filter(h=>h.main==='Current Assets'&&['Trading Parties','Qerz Party'].includes(h.sub)).forEach(h=>{
+db.ledgerHeads.filter(h=>h.main==='Current Assets'&&(/trading|qerz/i.test(String(h.sub||'')))).forEach(h=>{
  let p=db.parties.find(x=>x.sourceLedgerId===h.id||String(x.name||'').toLowerCase()===String(h.name||'').toLowerCase());
  if(!p){
   p={id:h.id,name:h.name,type:'Both',phone:'',opening:num(h.opening),code:nextPartyCode(),sourceLedgerId:h.id};
@@ -202,7 +202,7 @@ function saveNewLedger(){
  const item={id:id(),main,sub,name,type,opening};
  db.ledgerHeads.push(item);
  db.accounts.push({id:'L'+item.id,name,type,opening,mainHead:main,subHead:sub});
- if(main==='Current Assets'&&['Trading Parties','Qerz Party'].includes(sub)){
+ if(main==='Current Assets'&&(/trading|qerz/i.test(String(sub||'')))){
   const p={id:item.id,name,type:'Both',phone:'',opening,code:nextPartyCode(),sourceLedgerId:item.id};
   db.parties.push(p);
   db.accounts.push({id:'PTY'+p.id,name:p.name+' — Party Ledger',type:'Asset',opening});
@@ -297,7 +297,7 @@ function inventory(){
  ];
  return '<div class="topline"><div><h2>Inventory</h2><div class="muted small">Accounting & inventory work boards</div></div></div><div class="modules">'+tiles.map((t,i)=>'<div class="module" onclick="go(\''+t[1]+'\')"><b>'+ (i+1)+'. '+t[0]+'</b><span>'+t[2]+'</span></div>').join('')+'</div>';
 }
-function nextPartyCode(){let max=0;db.parties.forEach(p=>{let m=String(p.code||'').match(/^PTY-(\\d+)$/);if(m)max=Math.max(max,Number(m[1]))});return 'PTY-'+String(max+1).padStart(4,'0')}
+function nextPartyCode(){let max=0;db.parties.forEach(p=>{let m=String(p.code||'').match(/^PTY-(\d+)$/);if(m)max=Math.max(max,Number(m[1]))});return 'PTY-'+String(max+1).padStart(4,'0')}
 function partyLedgerAccount(p){
  let code='PTY'+p.id;
  let a=db.accounts.find(x=>x.id===code);
