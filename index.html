@@ -137,6 +137,21 @@ function reports(){
 /* New Ledger Account: grouped heads and FCL-wise product ledgers */
 if(!Array.isArray(db.ledgerHeads))db.ledgerHeads=[];
 if(!Array.isArray(db.fclStocks))db.fclStocks=[];
+/* Sync party ledgers created under New Ledger A/C into Party Account Ledger */
+let partyLedgerMigrationChanged=false;
+db.ledgerHeads.filter(h=>h.main==='Current Assets'&&['Trading Parties','Qerz Party'].includes(h.sub)).forEach(h=>{
+ let p=db.parties.find(x=>x.sourceLedgerId===h.id||String(x.name||'').toLowerCase()===String(h.name||'').toLowerCase());
+ if(!p){
+  p={id:h.id,name:h.name,type:'Both',phone:'',opening:num(h.opening),code:nextPartyCode(),sourceLedgerId:h.id};
+  db.parties.push(p);partyLedgerMigrationChanged=true;
+ }else if(!p.sourceLedgerId){p.sourceLedgerId=h.id;partyLedgerMigrationChanged=true}
+ let accId='PTY'+p.id;
+ if(!db.accounts.some(a=>a.id===accId)){
+  db.accounts.push({id:accId,name:p.name+' — Party Ledger',type:'Asset',opening:num(p.opening)});
+  partyLedgerMigrationChanged=true;
+ }
+});
+if(partyLedgerMigrationChanged)save();
 menu.splice(2,0,['New Ledger Account','newledger']);
 const ledgerMainHeads=['Current Assets','General Expenses','Product','Sales and Other Income'];
 const currentSubHeads=['Bank','Trading Parties','Property','Truck','Qerz Party','Dubai Property','Currency Accounts'];
@@ -187,6 +202,11 @@ function saveNewLedger(){
  const item={id:id(),main,sub,name,type,opening};
  db.ledgerHeads.push(item);
  db.accounts.push({id:'L'+item.id,name,type,opening,mainHead:main,subHead:sub});
+ if(main==='Current Assets'&&['Trading Parties','Qerz Party'].includes(sub)){
+  const p={id:item.id,name,type:'Both',phone:'',opening,code:nextPartyCode(),sourceLedgerId:item.id};
+  db.parties.push(p);
+  db.accounts.push({id:'PTY'+p.id,name:p.name+' — Party Ledger',type:'Asset',opening});
+ }
  save();render();
 }
 function openProductLedger(productId){
