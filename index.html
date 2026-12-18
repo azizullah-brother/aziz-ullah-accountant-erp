@@ -104,5 +104,33 @@ function bindForm(){
  }catch(err){alert(err.message||'Entry save nahi ho saki')}});
 }
 
+
+/* Final usability batch: invoice search/print, exportable reports, stock transfer validation, and currency gain/loss */
+function invoices(kind){
+ const data=db.invoices.filter(x=>x.kind===kind);
+ const body=data.map(x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.no)+'</td><td>'+esc(x.party)+'</td><td>'+esc(x.detail)+'</td><td>'+fmt(x.total)+'</td><td>'+fmt(x.paid)+'</td><td>'+fmt(num(x.total)-num(x.paid))+'</td><td><button class="btn" onclick="printInvoice(\''+x.id+'\')">Print</button> <button class="btn danger" onclick="del(\'invoices\',\''+x.id+'\')">Delete</button></td></tr>').join('');
+ return '<div class="topline"><div><h2>'+kind+' Invoices</h2><div class="muted small">Search, print and track outstanding balances</div></div><input class="search" id="invoiceSearch" placeholder="Search invoice / party / detail" oninput="filterTable(this.value)"></div><section class="panel"><h3>New '+kind+' Invoice</h3>'+form([field('date','Date','date'),field('no','Invoice Number'),field('party','Party Name'),field('detail','Description'),field('total','Invoice Total','number'),field('paid','Paid / Received','number')])+'</section><section class="panel"><h3>Invoice Register ('+data.length+')</h3>'+table(['Date','Invoice','Party','Description','Total','Paid','Balance','Actions'],body||'<tr><td colspan="8">No invoices yet</td></tr>')+'</section>';
+}
+function filterTable(q){let term=String(q||'').toLowerCase();document.querySelectorAll('#main tbody tr').forEach(tr=>tr.style.display=tr.innerText.toLowerCase().includes(term)?'':'none')}
+function printInvoice(invoiceId){
+ let x=db.invoices.find(v=>v.id===invoiceId);if(!x)return;
+ let w=window.open('','_blank');if(!w){alert('Print window blocked. Browser popups allow karein.');return}
+ w.document.write('<!doctype html><html><head><title>Invoice '+esc(x.no)+'</title><style>body{font:16px Arial;padding:35px;color:#172b40}h1{color:#102b4e}table{width:100%;border-collapse:collapse;margin-top:25px}td,th{border:1px solid #bbb;padding:12px;text-align:left}.total{text-align:right;font-weight:bold;margin-top:25px}</style></head><body><h1>'+esc(db.settings.business||'Aziz Ullah & Brother')+'</h1><h2>'+x.kind+' Invoice</h2><p>Date: '+esc(x.date)+'<br>Invoice No: '+esc(x.no)+'<br>Party: '+esc(x.party)+'</p><table><tr><th>Description</th><th>Amount</th></tr><tr><td>'+esc(x.detail)+'</td><td>'+fmt(x.total)+'</td></tr></table><p>Paid / Received: '+fmt(x.paid)+'</p><p class="total">Balance: '+fmt(num(x.total)-num(x.paid))+'</p><script>window.onload=()=>window.print()<\/script></body></html>');w.document.close();
+}
+function currency(){
+ const body=db.currencies.map(c=>'<tr><td>'+esc(c.date)+'</td><td>'+esc(c.currency)+'</td><td>'+num(c.rate)+'</td><td>'+num(c.foreign)+'</td><td>'+fmt(num(c.rate)*num(c.foreign))+'</td><td>'+fmt(num(c.settleRate))+'</td><td>'+fmt((num(c.settleRate)-num(c.rate))*num(c.foreign))+'</td><td>'+esc(c.detail)+'</td><td><button class="btn danger" onclick="del(\'currencies\',\''+c.id+'\')">Delete</button></td></tr>').join('');
+ return modulePage('Foreign Currency Ledger','Track foreign amount, original PKR value, settlement rate and estimated exchange gain/loss.',form([field('date','Date','date'),field('currency','Currency','select',true,['USD','AED','EUR','Other'].map(x=>[x,x])),field('rate','Original Exchange Rate to PKR','number'),field('foreign','Foreign Amount','number'),field('settleRate','Settlement / Current Rate (PKR)','number'),field('detail','Description')]),db.currencies,['Date','Currency','Original Rate','Foreign Amount','Original PKR','Settle Rate','Gain / (Loss)','Detail',''],body);
+}
+function exportReport(){
+ let lines=[['Account Code','Account Name','Type','Balance'],...db.accounts.map(a=>[a.id,a.name,a.type,accountBalance(a.id)])];
+ let csv=lines.map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');
+ let blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='AUB-Ledger-Report-'+today()+'.csv';a.click();URL.revokeObjectURL(a.href);
+}
+const priorReports=reports;
+function reports(){
+ let html=priorReports();
+ return html.replace('<button class="btn" onclick="window.print()">Print Reports</button>','<div><button class="btn" onclick="window.print()">Print Reports</button> <button class="btn primary" onclick="exportReport()">Export CSV</button></div>');
+}
+
 $('today').textContent=new Date().toLocaleDateString();render();
 </script></body></html>
