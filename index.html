@@ -316,7 +316,7 @@ function saveSalesVoucher(){
  const p=db.parties.find(x=>x.id===$('svParty').value),pr=db.products.find(x=>x.id===$('svProduct').value),qty=num($('svQty').value),rate=num($('svRate').value),total=qty*rate,paid=num($('svPaid').value),fcl=$('svFcl').value.trim();
  if(!p||!pr||qty<=0||rate<=0||total<=0||paid>total){alert('Party, product, quantity aur rate theek se enter karein.');return}
  if(qty>num(pr.qty)){alert('Available product stock se zyada sale nahi kar sakte.');return}
- if(fcl){let fs=db.fclStocks.find(x=>x.productId===pr.id&&x.fcl.toLowerCase()===fcl.toLowerCase());if(!fs||qty>num(fs.qty)){alert('Is FCL mein itna stock available nahi.');return}fs.qty-=qty}else{pr.qty-=qty}
+ if(fcl){let fs=db.fclStocks.find(x=>x.productId===pr.id&&x.fcl.toLowerCase()===fcl.toLowerCase());if(!fs||qty>num(fs.qty)){alert('Is FCL mein itna stock available nahi.');return}fs.qty-=qty;pr.qty=Math.max(0,num(pr.qty)-qty)}else{pr.qty-=qty}
  const inv={id:id(),kind:'Sales',date:$('svDate').value||today(),no:$('svNo').value||'INV-'+id(),party:p.name,partyId:p.id,detail:pr.name+' — '+$('svDetail').value,productId:pr.id,fcl,qty,rate,total,paid};
  db.invoices.push(inv);
  const pa=partyLedgerAccount(p),due=total-paid,lines=[];if(paid)lines.push({account:cashAccount(),debit:paid,credit:0});if(due)lines.push({account:pa,debit:due,credit:0});lines.push({account:'4000',debit:0,credit:total});
@@ -324,6 +324,8 @@ function saveSalesVoucher(){
  save();render();alert('Sales voucher aur invoice save ho gaya.');
 }
 const baseRenderForInventory=render;
+const oldJournalForInventory=journal;
+journal=function(){return oldJournalForInventory().replace('<div class="topline"><div><h2>Journal Voucher</h2>','<div class="topline"><div><h2>Journal Voucher</h2>').replace('</div></div><section class="panel"><h3>New Entry</h3>','</div><button class="btn" onclick="go(\\'inventory\\')">Back to Inventory</button></div><section class="panel"><h3>New Entry</h3>')};
 render=function(){
  if(page==='inventory'){nav();$('main').innerHTML=inventory();return}
  if(page==='crvoucher'){nav();$('main').innerHTML=crvoucher();return}
