@@ -11,7 +11,8 @@ const blank=()=>({accounts:[
 {id:'1000',name:'Cash in Hand',type:'Asset',opening:0},{id:'1010',name:'Bank Account',type:'Asset',opening:0},{id:'1100',name:'Accounts Receivable',type:'Asset',opening:0},{id:'1200',name:'Inventory',type:'Asset',opening:0},{id:'2000',name:'Accounts Payable',type:'Liability',opening:0},{id:'3000',name:'Capital',type:'Equity',opening:0},{id:'4000',name:'Sales Income',type:'Income',opening:0},{id:'5000',name:'Purchase / Cost of Goods',type:'Expense',opening:0},{id:'5100',name:'General Expenses',type:'Expense',opening:0}],
 parties:[],products:[],vouchers:[],invoices:[],expenses:[],cheques:[],transfers:[],currencies:[],stockMoves:[],settings:{business:'Aziz Ullah & Brother',fyStart:'07-01'},});
 let db;try{db=JSON.parse(localStorage.getItem(KEY))||blank()}catch(e){db=blank()}
-for(const [k,v] of Object.entries(blank()))if(db[k]===undefined)db[k]=v;\nlet partyCodeMax=0;db.parties.forEach(p=>{let m=String(p.code||'').match(/^PTY-(\\d+)$/);if(m)partyCodeMax=Math.max(partyCodeMax,Number(m[1]))});db.parties.forEach(p=>{if(!p.code){partyCodeMax++;p.code='PTY-'+String(partyCodeMax).padStart(4,'0')}});
+for(const [k,v] of Object.entries(blank()))if(db[k]===undefined)db[k]=v;
+let partyCodeMax=0;db.parties.forEach(p=>{let m=String(p.code||'').match(/^PTY-(\\d+)$/);if(m)partyCodeMax=Math.max(partyCodeMax,Number(m[1]))});db.parties.forEach(p=>{if(!p.code){partyCodeMax++;p.code='PTY-'+String(partyCodeMax).padStart(4,'0')}});
 let page='dashboard';
 const menu=[['Dashboard','dashboard'],['Chart of Accounts','accounts'],['Party Ledger','parties'],['Journal Voucher','journal'],['Cash & Bank','cash'],['Sales Invoices','sales'],['Purchase Invoices','purchase'],['Expenses','expenses'],['Products & Stock','stock'],['Cheques','cheques'],['Foreign Currency','currency'],['Financial Reports','reports'],['Backup & Settings','backup']];
 const $=id=>document.getElementById(id),fmt=n=>'Rs. '+Number(n||0).toLocaleString('en-PK',{maximumFractionDigits:2}),num=v=>Number(v||0),today=()=>new Date().toISOString().slice(0,10);
@@ -276,7 +277,8 @@ function inventory(){
  ];
  return '<div class="topline"><div><h2>Inventory</h2><div class="muted small">Accounting & inventory work boards</div></div></div><div class="modules">'+tiles.map((t,i)=>'<div class="module" onclick="go(\''+t[1]+'\')"><b>'+ (i+1)+'. '+t[0]+'</b><span>'+t[2]+'</span></div>').join('')+'</div>';
 }
-function nextPartyCode(){let max=0;db.parties.forEach(p=>{let m=String(p.code||'').match(/^PTY-(\\d+)$/);if(m)max=Math.max(max,Number(m[1]))});return 'PTY-'+String(max+1).padStart(4,'0')}\nfunction partyLedgerAccount(p){
+function nextPartyCode(){let max=0;db.parties.forEach(p=>{let m=String(p.code||'').match(/^PTY-(\\d+)$/);if(m)max=Math.max(max,Number(m[1]))});return 'PTY-'+String(max+1).padStart(4,'0')}
+function partyLedgerAccount(p){
  let code='PTY'+p.id;
  let a=db.accounts.find(x=>x.id===code);
  if(!a){let type=(p.type==='Supplier'?'Liability':'Asset');a={id:code,name:p.name+' — Party Ledger',type,opening:num(p.opening)||0};db.accounts.push(a)}
