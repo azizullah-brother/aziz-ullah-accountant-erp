@@ -132,5 +132,122 @@ function reports(){
  return html.replace('<button class="btn" onclick="window.print()">Print Reports</button>','<div><button class="btn" onclick="window.print()">Print Reports</button> <button class="btn primary" onclick="exportReport()">Export CSV</button></div>');
 }
 
+
+/* New Ledger Account: grouped heads and FCL-wise product ledgers */
+if(!Array.isArray(db.ledgerHeads))db.ledgerHeads=[];
+if(!Array.isArray(db.fclStocks))db.fclStocks=[];
+menu.splice(2,0,['New Ledger Account','newledger']);
+const ledgerMainHeads=['Current Assets','General Expenses','Product','Sales and Other Income'];
+const currentSubHeads=['Bank','Trading Parties','Property','Truck','Qerz Party','Dubai Property','Currency Accounts'];
+function ledgerSubOptions(main){
+ if(main==='Current Assets')return currentSubHeads;
+ if(main==='General Expenses')return ['General Expenses'];
+ if(main==='Product')return db.products.map(p=>p.name).concat(['Add New Product']).filter((v,i,a)=>a.indexOf(v)===i);
+ if(main==='Sales and Other Income')return ['Sales','Other Income'];
+ return [];
+}
+function newledger(){
+ const opts=ledgerMainHeads.map(x=>'<option>'+x+'</option>').join('');
+ return '<div class="topline"><div><h2>New Ledger Account</h2><div class="muted small">Pehle Main Head select karein, phir Sub Head ke andar apna ledger account banayein.</div></div></div>'+
+ '<section class="panel"><h3>Create New Ledger Account</h3><div class="grid">'+
+ '<div class="field"><label>1. Main Head of A/C</label><select id="ledgerMain" onchange="refreshLedgerSub()">'+opts+'</select></div>'+
+ '<div class="field"><label>2. Sub Head of A/C</label><select id="ledgerSub" onchange="ledgerSubChanged()"></select></div>'+
+ '<div class="field" id="ledgerNameWrap"><label>Account / Party Name</label><input id="ledgerName" placeholder="Misal: HBL, MCB, Party name, Property name"></div>'+
+ '<div class="field" id="ledgerOpeningWrap"><label>Opening Balance (PKR)</label><input id="ledgerOpening" type="number" step="any" value="0"></div>'+
+ '<div class="field" id="ledgerProductWrap" style="display:none"><label>New Product Name</label><input id="ledgerProductName" placeholder="Misal: Maghaz Badam"></div>'+
+ '</div><div class="actions"><button class="btn primary" onclick="saveNewLedger()">Save Ledger Account</button></div></section>'+
+ '<section class="panel"><h3>Closing Balance by Head</h3><div class="muted small">Har main head aur sub head ka total yahan nazar aaye ga.</div><div id="closingByHead"></div></section>'+
+ '<section class="panel"><h3>Created Ledger Accounts</h3><div id="createdLedgerList"></div></section>';
+}
+function refreshLedgerSub(){
+ const m=$('ledgerMain').value, s=$('ledgerSub');
+ s.innerHTML=ledgerSubOptions(m).map(x=>'<option>'+esc(x)+'</option>').join('');
+ ledgerSubChanged(); 
+}
+function ledgerSubChanged(){
+ const m=$('ledgerMain').value,s=$('ledgerSub').value,prod=m==='Product';
+ $('ledgerProductWrap').style.display=prod&&s==='Add New Product'?'block':'none';
+ $('ledgerNameWrap').style.display=prod?'none':'block';
+ $('ledgerOpeningWrap').style.display=prod?'none':'block';
+}
+function saveNewLedger(){
+ const main=$('ledgerMain').value,sub=$('ledgerSub').value;
+ let name=main==='Product'?(sub==='Add New Product'?$('ledgerProductName').value.trim():sub):$('ledgerName').value.trim();
+ if(!name){alert('Account ya product ka naam likhein.');return}
+ if(main==='Product'){
+  let p=db.products.find(x=>x.name.toLowerCase()===name.toLowerCase());
+  if(!p){p={id:id(),name,category:'Product',godown:'',fcl:'',qty:0,cost:0};db.products.push(p)}
+  if(!db.ledgerHeads.some(x=>x.main===main&&x.name.toLowerCase()===name.toLowerCase()))db.ledgerHeads.push({id:id(),main,sub:name,name,type:'Product',opening:0});
+  save();render();openProductLedger(p.id);return;
+ }
+ const type=main==='Current Assets'?'Asset':main==='General Expenses'?'Expense':'Income';
+ const opening=num($('ledgerOpening').value);
+ if(db.ledgerHeads.some(x=>x.main===main&&x.sub===sub&&x.name.toLowerCase()===name.toLowerCase())){alert('Ye ledger account pehle se mojood hai.');return}
+ const item={id:id(),main,sub,name,type,opening};
+ db.ledgerHeads.push(item);
+ db.accounts.push({id:'L'+item.id,name,type,opening,mainHead:main,subHead:sub});
+ save();render();
+}
+function openProductLedger(productId){
+ const p=db.products.find(x=>x.id===productId);if(!p)return;
+ page='productledger';render();
+}
+function productledger(){
+ const p=db.products.find(x=>x.id===window.activeProductLedger); 
+ if(!p)return '<section class="panel"><h3>Product select nahi hua</h3><button class="btn" onclick="go(\'newledger\')">Back</button></section>';
+ const arr=db.fclStocks.filter(x=>x.productId===p.id);
+ const body=arr.map(x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.fcl)+'</td><td>'+esc(x.godown)+'</td><td>'+num(x.qty)+'</td><td>'+fmt(x.cost)+'</td><td>'+fmt(num(x.qty)*num(x.cost))+'</td><td><button class="btn danger" onclick="deleteFclStock(\''+x.id+'\')">Delete</button></td></tr>').join('');
+ return '<div class="topline"><div><h2>'+esc(p.name)+' — FCL Ledger</h2><div class="muted small">Har FCL / container ka stock alag record hoga.</div></div><button class="btn" onclick="go(\'newledger\')">Back to Ledger Heads</button></div>'+
+ '<section class="panel"><h3>New FCL Stock Entry</h3><div class="grid">'+
+ '<div class="field"><label>Date</label><input id="fclDate" type="date" value="'+today()+'"></div>'+
+ '<div class="field"><label>FCL / Container No.</label><input id="fclNo" placeholder="Har container ka alag number"></div>'+
+ '<div class="field"><label>Godown</label><input id="fclGodown" placeholder="Godown name"></div>'+
+ '<div class="field"><label>Quantity</label><input id="fclQty" type="number" step="any"></div>'+
+ '<div class="field"><label>Unit Cost (PKR)</label><input id="fclCost" type="number" step="any"></div>'+
+ '</div><div class="actions"><button class="btn primary" onclick="saveFclStock(\''+p.id+'\')">Save FCL Entry</button></div></section>'+
+ '<section class="panel"><h3>'+esc(p.name)+' — FCL-wise Stock ('+arr.length+')</h3>'+table(['Date','FCL No.','Godown','Qty','Unit Cost','Stock Value',''],body||'<tr><td colspan="7">Abhi koi FCL entry nahi.</td></tr>')+
+ '<h3>Product Total Closing Stock</h3><div class="metric">'+fmt(arr.reduce((s,x)=>s+num(x.qty)*num(x.cost),0))+'</div></section>';
+}
+function saveFclStock(pid){
+ const fcl=$('fclNo').value.trim(),qty=num($('fclQty').value),cost=num($('fclCost').value);
+ if(!fcl||qty<=0){alert('FCL number aur quantity zaroor likhein.');return}
+ if(db.fclStocks.some(x=>x.productId===pid&&x.fcl.toLowerCase()===fcl.toLowerCase())){alert('Is product ka ye FCL pehle se mojood hai. Naya FCL number likhein.');return}
+ db.fclStocks.push({id:id(),productId:pid,date:$('fclDate').value||today(),fcl,godown:$('fclGodown').value.trim(),qty,cost});
+ save();render();
+}
+function deleteFclStock(stockId){if(!confirm('Is FCL ka record delete karna hai?'))return;db.fclStocks=db.fclStocks.filter(x=>x.id!==stockId);save();render()}
+function closingHeadHtml(){
+ const groups=ledgerMainHeads.map(main=>{
+  const heads=db.ledgerHeads.filter(x=>x.main===main);
+  let rowsHtml=heads.map(h=>{
+   let bal=h.type==='Product'?db.fclStocks.filter(x=>x.productId===db.products.find(p=>p.name===h.name)?.id).reduce((s,x)=>s+num(x.qty)*num(x.cost),0):accountBalance('L'+h.id);
+   return '<tr><td>'+esc(h.sub)+'</td><td>'+esc(h.name)+'</td><td>'+fmt(bal)+'</td><td>'+(h.type==='Product'?'<button class="btn" onclick="openProductLedger(\''+(db.products.find(p=>p.name===h.name)?.id||'')+'\')">Open FCL</button>':'')+'</td></tr>';
+  }).join('');
+  const total=heads.reduce((s,h)=>s+(h.type==='Product'?db.fclStocks.filter(x=>x.productId===db.products.find(p=>p.name===h.name)?.id).reduce((a,x)=>a+num(x.qty)*num(x.cost),0):accountBalance('L'+h.id)),0);
+  return '<section class="panel"><h3>'+main+' — Closing Balance: '+fmt(total)+'</h3>'+table(['Sub Head','Ledger Account','Closing Balance',''],rowsHtml||'<tr><td colspan="4">No ledger account created yet.</td></tr>')+'</section>';
+ }).join('');
+ return groups;
+}
+function renderCreatedLedgers(){
+ const rows=db.ledgerHeads.map(h=>'<tr><td>'+esc(h.main)+'</td><td>'+esc(h.sub)+'</td><td>'+esc(h.name)+'</td><td>'+h.type+'</td><td>'+fmt(h.opening||0)+'</td><td>'+(h.type==='Product'?'<button class="btn primary" onclick="openProductLedger(\''+(db.products.find(p=>p.name===h.name)?.id||'')+'\')">Open FCL Entries</button>':'')+'</td></tr>').join('');
+ return table(['Main Head','Sub Head','Account Name','Type','Opening',''],rows||'<tr><td colspan="6">No new ledger accounts yet.</td></tr>');
+}
+const oldRenderLedger=render;
+render=function(){
+ if(page==='productledger'){
+  nav();window.activeProductLedger=window.activeProductLedger||'';
+  $('main').innerHTML=productledger();return;
+ }
+ oldRenderLedger();
+ if(page==='newledger'){
+  refreshLedgerSub();
+  $('closingByHead').innerHTML=closingHeadHtml();
+  $('createdLedgerList').innerHTML=renderCreatedLedgers();
+ }
+};
+const oldOpenProductLedger=openProductLedger;
+openProductLedger=function(pid){window.activeProductLedger=pid;page='productledger';render()};
+const oldNavMenu=menu;
+
 $('today').textContent=new Date().toLocaleDateString();render();
 </script></body></html>
