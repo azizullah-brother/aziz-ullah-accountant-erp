@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ur">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#10243a">
+<title>Aziz Ullah & Brother Accountant ERP</title>
+<style>
+:root{--navy:#10243a;--blue:#1769aa;--gold:#d7a83e;--bg:#f3f6fa;--ink:#1d2a38;--muted:#6b7785;--line:#e3e9ef}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px Arial,sans-serif}
+header{background:linear-gradient(120deg,#10243a,#1b4770);color:white;padding:18px 20px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:4px solid var(--gold)}
+h1{font-size:21px;margin:0}header small{color:#d8e4ef}.wrap{max-width:1250px;margin:auto;padding:18px}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}.tab,button{border:0;border-radius:8px;padding:10px 14px;background:#e4ebf2;color:#19334b;font-weight:700;cursor:pointer}.tab.active,button.primary{background:var(--blue);color:white}.tab:hover,button:hover{filter:brightness(.96)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:18px}.card,.panel{background:white;border:1px solid var(--line);border-radius:12px;padding:16px;box-shadow:0 2px 8px #17324a0a}.metric{font-size:24px;font-weight:800;margin-top:7px}.muted{color:var(--muted);font-size:13px}.panel h2{font-size:18px;margin:0 0 14px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+label{font-size:13px;font-weight:700;color:#435366;display:block;margin-bottom:5px}input,select,textarea{width:100%;padding:10px;border:1px solid #ccd6e0;border-radius:7px;font:inherit;background:white}textarea{min-height:70px}
+.field{margin-bottom:10px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+table{width:100%;border-collapse:collapse;margin-top:12px;min-width:600px}th,td{padding:10px;border-bottom:1px solid var(--line);text-align:left;font-size:13px}th{background:#f4f7fa;color:#41556a}.tablebox{overflow:auto}
+.hidden{display:none}.notice{padding:12px;border-radius:8px;background:#fff8e7;color:#745415;font-size:13px;margin-bottom:14px}
+@media(max-width:600px){.wrap{padding:12px}header{padding:15px}h1{font-size:18px}.tab{padding:9px 11px;font-size:13px}}
+</style>
+</head>
+<body>
+<header><div><h1>Aziz Ullah & Brother</h1><small>Accountant ERP · Accounts, Stock & Reports</small></div><div><small id="today"></small></div></header>
+<div class="wrap">
+<div class="notice">ابتدائی ورژن — ریکارڈ اس براؤزر میں محفوظ ہوتے ہیں۔ مستقل آن لائن کلاؤڈ بیک اپ اگلے مرحلے میں شامل کیا جائے گا۔</div>
+<nav id="nav"></nav>
+<main id="app"></main>
+</div>
+<script>
+const modules=[
+ ['Dashboard','dashboard'],['Cash / Bank','cash'],['Party Ledger','parties'],['Expenses','expenses'],['Sales Invoice','sales'],['Purchase Invoice','purchase'],['Stock','stock'],['Cheques','cheques'],['Foreign Currency','currency'],['Reports','reports']
+];
+const storeKey='aub_accountant_erp_v1';
+let db=JSON.parse(localStorage.getItem(storeKey)||'{"cash":[],"parties":[],"expenses":[],"sales":[],"purchase":[],"stock":[],"cheques":[],"currency":[]}');
+let active='dashboard';
+const money=n=>'Rs. '+(Number(n||0)).toLocaleString('en-PK',{maximumFractionDigits:2});
+function save(){localStorage.setItem(storeKey,JSON.stringify(db));}
+function sum(rows,key){return rows.reduce((a,x)=>a+Number(x[key]||0),0)}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function nav(){document.getElementById('nav').innerHTML=modules.map(([n,k])=>'<button class="tab '+(active===k?'active':'')+'" onclick="go(\''+k+'\')">'+n+'</button>').join('')}
+function go(k){active=k;nav();render()}
+function dashboard(){let sales=sum(db.sales,'amount'),purch=sum(db.purchase,'amount'),cash=sum(db.cash,'debit')-sum(db.cash,'credit');return '<div class="cards">'+[['Cash / Bank Net',money(cash)],['Sales Total',money(sales)],['Purchase Total',money(purch)],['Stock Items',db.stock.length],['Parties',db.parties.length],['Expenses',money(sum(db.expenses,'amount'))]].map(x=>'<div class="card"><div class="muted">'+x[0]+'</div><div class="metric">'+x[1]+'</div></div>').join('')+'</div><section class="panel"><h2>Welcome</h2><p>Left-to-right menu se module kholein, entry karein aur Save dabayein. Reports tab mein totals dekhein.</p><p class="muted">Tip: browser ka data clear karne se pehle backup feature ka intezar karein.</p></section>'}
+const configs={
+ cash:{title:'Cash / Bank Book',fields:[['date','Date','date'],['account','Account / Bank','text'],['detail','Detail','text'],['debit','Debit','number'],['credit','Credit','number']]},
+ parties:{title:'Party / Customer / Supplier',fields:[['name','Party Name','text'],['type','Type','select','Customer,Supplier,Both'],['phone','Phone','text'],['opening','Opening Balance','number'],['remarks','Remarks','text']]},
+ expenses:{title:'Daily Expenses',fields:[['date','Date','date'],['head','Expense Head','text'],['detail','Description','text'],['amount','Amount','number']]},
+ sales:{title:'Sales Invoice',fields:[['date','Date','date'],['invoice','Invoice No.','text'],['party','Party','text'],['detail','Description','text'],['amount','Total Amount','number'],['received','Received','number']]},
+ purchase:{title:'Purchase Invoice',fields:[['date','Date','date'],['invoice','Invoice No.','text'],['party','Supplier','text'],['detail','Description','text'],['amount','Total Amount','number'],['paid','Paid','number']]},
+ stock:{title:'Product / Stock Register',fields:[['date','Date','date'],['product','Product Name','text'],['godown','Godown','text'],['fcl','FCL No.','text'],['qty','Quantity','number'],['rate','Rate','number']]},
+ cheques:{title:'Cheque Register',fields:[['date','Date','date'],['number','Cheque No.','text'],['party','Party','text'],['bank','Bank Account','text'],['amount','Amount','number'],['status','Status','select','Received,Issued,Pending,Cleared']]},
+ currency:{title:'Foreign Currency Ledger',fields:[['date','Date','date'],['currency','Currency','select','USD,AED,EUR,Other'],['rate','Exchange Rate (PKR)','number'],['foreign','Foreign Amount','number'],['detail','Detail','text']]}
+};
+function moduleView(k){let c=configs[k],fields=c.fields;let form='<section class="panel"><h2>'+c.title+' — New Entry</h2><form id="entry" class="grid">'+fields.map(f=>'<div class="field"><label>'+f[1]+'</label>'+(f[2]==='select'?'<select name="'+f[0]+'">'+f[3].split(',').map(v=>'<option>'+v+'</option>').join('')+'</select>':'<input name="'+f[0]+'" type="'+f[2]+'" '+(f[2]==='number'?'step="any"':'')+' '+(f[2]==='date'?'':'')+' required>')+'</div>').join('')+'<div class="field" style="align-self:end"><button class="primary" type="submit">Save Entry</button></div></form></section>';
+let rows=db[k]||[];let table='<section class="panel" style="margin-top:14px"><h2>Saved Records ('+rows.length+')</h2><div class="tablebox"><table><thead><tr>'+fields.map(f=>'<th>'+f[1]+'</th>').join('')+'<th>Action</th></tr></thead><tbody>'+rows.map((r,i)=>'<tr>'+fields.map(f=>'<td>'+esc(r[f[0]])+'</td>').join('')+'<td><button onclick="del(\''+k+'\','+i+')">Delete</button></td></tr>').join('')+'</tbody></table></div></section>';
+return form+table}
+function reports(){let receivable=sum(db.sales,'amount')-sum(db.sales,'received'),payable=sum(db.purchase,'amount')-sum(db.purchase,'paid');return '<div class="cards">'+[['Total Sales',money(sum(db.sales,'amount'))],['Total Purchases',money(sum(db.purchase,'amount'))],['Receivable',money(receivable)],['Payable',money(payable)],['Expenses',money(sum(db.expenses,'amount'))]].map(x=>'<div class="card"><div class="muted">'+x[0]+'</div><div class="metric">'+x[1]+'</div></div>').join('')+'</div><section class="panel"><h2>Reports</h2><p>Yeh basic totals saved entries se calculate ho rahe hain. Trial Balance, Profit & Loss aur Balance Sheet aglay accounting stage mein proper double-entry structure ke saath banenge.</p></section>'}
+function render(){let el=document.getElementById('app');el.innerHTML=active==='dashboard'?dashboard():active==='reports'?reports():moduleView(active);let f=document.getElementById('entry');if(f)f.addEventListener('submit',e=>{e.preventDefault();let obj=Object.fromEntries(new FormData(f).entries());db[active].push(obj);save();render()})}
+function del(k,i){if(confirm('Is record ko delete karna hai?')){db[k].splice(i,1);save();render()}}
+document.getElementById('today').textContent=new Date().toLocaleDateString();
+nav();render();
+</script>
+</body></html>
