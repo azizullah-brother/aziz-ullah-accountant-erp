@@ -325,7 +325,7 @@ function saveSalesVoucher(){
 }
 const baseRenderForInventory=render;
 const oldJournalForInventory=journal;
-journal=function(){return oldJournalForInventory().replace('<div class="topline"><div><h2>Journal Voucher</h2>','<div class="topline"><div><h2>Journal Voucher</h2>').replace('</div></div><section class="panel"><h3>New Entry</h3>','</div><button class="btn" onclick="go(\\'inventory\\')">Back to Inventory</button></div><section class="panel"><h3>New Entry</h3>')};
+journal=function(){return oldJournalForInventory().replace('<div class="topline"><div><h2>Journal Voucher</h2>','<div class="topline"><div><h2>Journal Voucher</h2>').replace('</div></div><section class="panel"><h3>New Entry</h3>','</div><button class="btn" onclick="go(&quot;inventory&quot;)">Back to Inventory</button></div><section class="panel"><h3>New Entry</h3>')};
 render=function(){
  if(page==='inventory'){nav();$('main').innerHTML=inventory();return}
  if(page==='crvoucher'){nav();$('main').innerHTML=crvoucher();return}
