@@ -250,6 +250,22 @@ const oldNavMenu=menu;
 /* Inventory workspace: six accounting and stock boards */
 menu.splice(1,menu.length-1,['Inventory','inventory'],['Cash & Bank','cash'],['Financial Reports','reports'],['Backup & Settings','backup']);
 if(!Array.isArray(db.punched))db.punched=[];
+
+function partyLedger(){
+ const pid=window.partyLedgerSelected||db.parties[0]?.id||'',p=db.parties.find(x=>x.id===pid);
+ const from=window.partyLedgerFrom||'',to=window.partyLedgerTo||'';
+ if(!p)return '<div class="topline"><h2>Party Account Ledger</h2><button class="btn" onclick="go(\\'inventory\\')">Back</button></div><section class="panel"><div class="empty">Pehle Party Ledger mein party add karein.</div></section>';
+ const accId='PTY'+p.id,acc=db.accounts.find(a=>a.id===accId),opening=num(acc?.opening??p.opening),supplier=p.type==='Supplier';
+ let signedOpening=supplier?-opening:opening,tx=[];
+ db.vouchers.forEach(v=>(v.lines||[]).forEach(l=>{if(l.account===accId)tx.push({date:v.date||'',ref:v.ref||'',memo:v.memo||'',debit:num(l.debit),credit:num(l.credit)})}));
+ tx.sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.ref).localeCompare(String(b.ref)));
+ let carry=signedOpening;tx.filter(x=>(!from||x.date<from)).forEach(x=>carry+=x.debit-x.credit);
+ const visible=tx.filter(x=>(!from||x.date>=from)&&(!to||x.date<=to));let bal=carry;
+ const body=visible.map(x=>{bal+=x.debit-x.credit;let n=supplier?-bal:bal;return '<tr><td>'+esc(x.date)+'</td><td>'+esc(x.ref)+'</td><td>'+esc(x.memo)+'</td><td>'+fmt(x.debit)+'</td><td>'+fmt(x.credit)+'</td><td><b>'+fmt(Math.abs(n))+' '+(n>=0?(supplier?'Cr':'Dr'):(supplier?'Dr':'Cr'))+'</b></td></tr>'}).join('');
+ const no=supplier?-carry:carry,nc=supplier?-bal:bal;
+ const side=n=>(n>=0?(supplier?'Cr':'Dr'):(supplier?'Dr':'Cr'));
+ return '<div class="topline"><div><h2>Party Account Ledger</h2><div class="muted small">Party-wise debit, credit aur running balance.</div></div><button class="btn" onclick="go(\\'inventory\\')">Back to Inventory</button></div><section class="panel"><div class="grid"><div class="field"><label>Select Party</label><select id="plParty" onchange="window.partyLedgerSelected=this.value;render()">'+db.parties.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===pid?'selected':'')+'>'+esc((x.code?x.code+' — ':'')+x.name)+'</option>').join('')+'</select></div><div class="field"><label>From Date</label><input id="plFrom" type="date" value="'+esc(from)+'"></div><div class="field"><label>To Date</label><input id="plTo" type="date" value="'+esc(to)+'"></div></div><div class="actions"><button class="btn primary" onclick="window.partyLedgerFrom=document.getElementById(\\'plFrom\\').value;window.partyLedgerTo=document.getElementById(\\'plTo\\').value;render()">Show Account</button><button class="btn" onclick="window.partyLedgerFrom=\\'\\';window.partyLedgerTo=\\'\\';render()">Clear Dates</button><button class="btn" onclick="window.print()">Print Ledger</button></div></section><div class="cards">'+card('Party Code',esc(p.code||''))+card('Opening Balance',fmt(Math.abs(no))+' '+side(no))+card('Total Debit',fmt(visible.reduce((a,x)=>a+x.debit,0)))+card('Total Credit',fmt(visible.reduce((a,x)=>a+x.credit,0)))+card('Closing Balance',fmt(Math.abs(nc))+' '+side(nc))+'</div><section class="panel"><h3>'+esc(p.name)+' — Account Statement</h3>'+table(['Date','Voucher No.','Details','Debit','Credit','Running Balance'],body||'<tr><td colspan="6">Is date range mein koi entry nahi.</td></tr>')+'</section>';
+}
 function inventory(){
  const tiles=[
  ['New Ledger A/C','newledger','Create main heads and sub-ledgers'],
@@ -257,7 +273,351 @@ function inventory(){
  ['CR Voucher','crvoucher','Cash receive: Cash debit, Party credit'],
  ['CP Voucher','cpvoucher','Cash payment: Party debit, Cash credit'],
  ['Punched Voucher','punched','FCL purchase / inward stock entry'],
- ['Sales Voucher','salesvoucher','Party ko maal sale karein aur invoice banayein']
+ ['Sales Voucher','salesvoucher','Party ko maal sale karein aur invoice banayein'],\n ['Party Account Ledger','partyledger','Har party ka debit, credit aur closing balance check karein']
+ ];
+ return '<div class="topline"><div><h2>Inventory</h2><div class="muted small">Accounting & inventory work boards</div></div></div><div class="modules">'+tiles.map((t,i)=>'<div class="module" onclick="go(\''+t[1]+'\')"><b>'+ (i+1)+'. '+t[0]+'</b><span>'+t[2]+'</span></div>').join('')+'</div>';
+}
+function nextPartyCode(){let max=0;db.parties.forEach(p=>{let m=String(p.code||'').match(/^PTY-(\\d+)$/);if(m)max=Math.max(max,Number(m[1]))});return 'PTY-'+String(max+1).padStart(4,'0')}\nfunction partyLedgerAccount(p){
+ let code='PTY'+p.id;
+ let a=db.accounts.find(x=>x.id===code);
+ if(!a){let type=(p.type==='Supplier'?'Liability':'Asset');a={id:code,name:p.name+' — Party Ledger',type,opening:num(p.opening)||0};db.accounts.push(a)}
+ return code;
+}
+function partyOptions(){return db.parties.map(p=>[p.id,(p.code?p.code+' — ':'')+p.name+' ('+p.type+')'])}
+function productOptions(){return db.products.map(p=>[p.id,p.name])}
+function voucherRows(kind){
+ return db.vouchers.filter(v=>v.kind===kind).map(v=>'<tr><td>'+esc(v.date)+'</td><td>'+esc(v.ref)+'</td><td>'+esc(v.memo)+'</td><td>'+fmt(v.lines.reduce((s,l)=>s+num(l.debit),0))+'</td></tr>').join('');
+}
+function cashAccount(){return db.accounts.find(a=>a.id==='1000')?'1000':db.accounts[0].id}
+function crvoucher(){
+ const body=voucherRows('CR');
+ return '<div class="topline"><div><h2>CR Voucher — Cash Received</h2><div class="muted small">Cash debit hoga aur jis party se cash mila us ka ledger credit hoga.</div></div><button class="btn" onclick="go(\'inventory\')">Back to Inventory</button></div><section class="panel"><h3>New Cash Receipt</h3><div class="grid"><div class="field"><label>Date</label><input id="crDate" type="date" value="'+today()+'"></div><div class="field"><label>Voucher No.</label><input id="crNo" placeholder="CR-001"></div><div class="field"><label>Party</label><select id="crParty">'+partyOptions().map(x=>'<option value="'+esc(x[0])+'">'+esc(x[1])+'</option>').join('')+'</select></div><div class="field"><label>Amount</label><input id="crAmount" type="number" step="any"></div><div class="field"><label>Details</label><input id="crMemo" placeholder="Cash received details"></div></div><button class="btn primary" onclick="saveCR()">Post CR Voucher</button></section><section class="panel"><h3>CR Voucher Register</h3>'+table(['Date','Voucher','Details','Cash Debit'],body||'<tr><td colspan="4">No CR vouchers yet.</td></tr>')+'</section>';
+}
+function saveCR(){
+ const p=db.parties.find(x=>x.id===$('crParty').value),amount=num($('crAmount').value);if(!p||amount<=0){alert('Party aur amount select karein.');return}
+ const pa=partyLedgerAccount(p);
+ postAuto($('crDate').value||today(),$('crNo').value||'CR-'+id(),'Cash received from '+p.name+' — '+$('crMemo').value,[{account:cashAccount(),debit:amount,credit:0},{account:pa,debit:0,credit:amount}]);
+ db.vouchers[db.vouchers.length-1].kind='CR';save();render();
+}
+function cpvoucher(){
+ const body=voucherRows('CP');
+ return '<div class="topline"><div><h2>CP Voucher — Cash Payment</h2><div class="muted small">Party debit hoga aur Cash credit hoga.</div></div><button class="btn" onclick="go(\'inventory\')">Back to Inventory</button></div><section class="panel"><h3>New Cash Payment</h3><div class="grid"><div class="field"><label>Date</label><input id="cpDate" type="date" value="'+today()+'"></div><div class="field"><label>Voucher No.</label><input id="cpNo" placeholder="CP-001"></div><div class="field"><label>Party</label><select id="cpParty">'+partyOptions().map(x=>'<option value="'+esc(x[0])+'">'+esc(x[1])+'</option>').join('')+'</select></div><div class="field"><label>Amount</label><input id="cpAmount" type="number" step="any"></div><div class="field"><label>Details</label><input id="cpMemo" placeholder="Cash payment details"></div></div><button class="btn primary" onclick="saveCP()">Post CP Voucher</button></section><section class="panel"><h3>CP Voucher Register</h3>'+table(['Date','Voucher','Details','Party Debit'],body||'<tr><td colspan="4">No CP vouchers yet.</td></tr>')+'</section>';
+}
+function saveCP(){
+ const p=db.parties.find(x=>x.id===$('cpParty').value),amount=num($('cpAmount').value);if(!p||amount<=0){alert('Party aur amount select karein.');return}
+ const pa=partyLedgerAccount(p);
+ postAuto($('cpDate').value||today(),$('cpNo').value||'CP-'+id(),'Cash paid to '+p.name+' — '+$('cpMemo').value,[{account:pa,debit:amount,credit:0},{account:cashAccount(),debit:0,credit:amount}]);
+ db.vouchers[db.vouchers.length-1].kind='CP';save();render();
+}
+function punched(){
+ const body=db.punched.map(x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.fcl)+'</td><td>'+esc(x.productName)+'</td><td>'+esc(x.partyName)+'</td><td>'+num(x.qty)+'</td><td>'+fmt(x.amount)+'</td></tr>').join('');
+ return '<div class="topline"><div><h2>Punched Voucher — FCL Purchase</h2><div class="muted small">Party se liya gaya har FCL alag stock entry hoga.</div></div><button class="btn" onclick="go(\'inventory\')">Back to Inventory</button></div><section class="panel"><h3>New FCL Inward Entry</h3><div class="grid"><div class="field"><label>Date</label><input id="puDate" type="date" value="'+today()+'"></div><div class="field"><label>Party / Supplier</label><select id="puParty">'+partyOptions().map(x=>'<option value="'+esc(x[0])+'">'+esc(x[1])+'</option>').join('')+'</select></div><div class="field"><label>Product</label><select id="puProduct">'+productOptions().map(x=>'<option value="'+esc(x[0])+'">'+esc(x[1])+'</option>').join('')+'</select></div><div class="field"><label>FCL / Container No.</label><input id="puFcl" placeholder="FCL number"></div><div class="field"><label>Godown</label><input id="puGodown" placeholder="Godown"></div><div class="field"><label>Quantity</label><input id="puQty" type="number" step="any"></div><div class="field"><label>Unit Cost</label><input id="puCost" type="number" step="any"></div><div class="field"><label>Total Amount</label><input id="puAmount" type="number" step="any"></div><div class="field"><label>Voucher / Bill No.</label><input id="puNo"></div></div><button class="btn primary" onclick="savePunched()">Save Punched Voucher</button></section><section class="panel"><h3>FCL Purchase Register</h3>'+table(['Date','FCL','Product','Party','Qty','Amount'],body||'<tr><td colspan="6">No FCL entries yet.</td></tr>')+'</section>';
+}
+function savePunched(){
+ const p=db.parties.find(x=>x.id===$('puParty').value),pr=db.products.find(x=>x.id===$('puProduct').value),fcl=$('puFcl').value.trim(),qty=num($('puQty').value),cost=num($('puCost').value),amount=num($('puAmount').value)||qty*cost;
+ if(!p||!pr||!fcl||qty<=0||amount<=0){alert('Party, product, FCL, quantity aur amount mukammal karein.');return}
+ if(db.fclStocks.some(x=>x.productId===pr.id&&x.fcl.toLowerCase()===fcl.toLowerCase())){alert('Is product ka FCL number pehle se mojood hai.');return}
+ const pa=partyLedgerAccount(p),inventoryAcc=db.accounts.find(a=>a.id==='1200')?'1200':'1200';
+ db.fclStocks.push({id:id(),productId:pr.id,date:$('puDate').value||today(),fcl,godown:$('puGodown').value.trim(),qty,cost:amount/qty,partyId:p.id});
+ pr.qty=num(pr.qty)+qty;pr.cost=amount/qty;
+ db.punched.push({id:id(),date:$('puDate').value||today(),fcl,productId:pr.id,productName:pr.name,partyId:p.id,partyName:p.name,qty,amount,no:$('puNo').value});
+ postAuto($('puDate').value||today(),$('puNo').value||'PU-'+id(),'FCL purchase '+pr.name+' from '+p.name,[{account:inventoryAcc,debit:amount,credit:0},{account:pa,debit:0,credit:amount}]);
+ db.vouchers[db.vouchers.length-1].kind='PUNCHED';save();render();
+}
+function salesvoucher(){
+ const body=db.invoices.filter(x=>x.kind==='Sales').map(x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.no)+'</td><td>'+esc(x.party)+'</td><td>'+esc(x.detail)+'</td><td>'+fmt(x.total)+'</td><td><button class="btn" onclick="printInvoice(\''+x.id+'\')">Print Invoice</button></td></tr>').join('');
+ return '<div class="topline"><div><h2>Sales Voucher</h2><div class="muted small">Party ko maal sale karein; sales invoice automatically banega.</div></div><button class="btn" onclick="go(\'inventory\')">Back to Inventory</button></div><section class="panel"><h3>New Sales Voucher / Invoice</h3><div class="grid"><div class="field"><label>Date</label><input id="svDate" type="date" value="'+today()+'"></div><div class="field"><label>Invoice No.</label><input id="svNo" placeholder="INV-001"></div><div class="field"><label>Party</label><select id="svParty">'+partyOptions().map(x=>'<option value="'+esc(x[0])+'">'+esc(x[1])+'</option>').join('')+'</select></div><div class="field"><label>Product</label><select id="svProduct">'+productOptions().map(x=>'<option value="'+esc(x[0])+'">'+esc(x[1])+'</option>').join('')+'</select></div><div class="field"><label>FCL No. (optional)</label><input id="svFcl" placeholder="FCL/container"></div><div class="field"><label>Quantity</label><input id="svQty" type="number" step="any"></div><div class="field"><label>Rate</label><input id="svRate" type="number" step="any"></div><div class="field"><label>Paid / Cash Received</label><input id="svPaid" type="number" step="any" value="0"></div><div class="field"><label>Description</label><input id="svDetail" placeholder="Sale details"></div></div><button class="btn primary" onclick="saveSalesVoucher()">Save Sales &amp; Create Invoice</button></section><section class="panel"><h3>Sales Invoice Register</h3>'+table(['Date','Invoice','Party','Description','Total',''],body||'<tr><td colspan="6">No sales invoices yet.</td></tr>')+'</section>';
+}
+function saveSalesVoucher(){
+ const p=db.parties.find(x=>x.id===$('svParty').value),pr=db.products.find(x=>x.id===$('svProduct').value),qty=num($('svQty').value),rate=num($('svRate').value),total=qty*rate,paid=num($('svPaid').value),fcl=$('svFcl').value.trim();
+ if(!p||!pr||qty<=0||rate<=0||total<=0||paid>total){alert('Party, product, quantity aur rate theek se enter karein.');return}
+ if(qty>num(pr.qty)){alert('Available product stock se zyada sale nahi kar sakte.');return}
+ if(fcl){let fs=db.fclStocks.find(x=>x.productId===pr.id&&x.fcl.toLowerCase()===fcl.toLowerCase());if(!fs||qty>num(fs.qty)){alert('Is FCL mein itna stock available nahi.');return}fs.qty-=qty;pr.qty=Math.max(0,num(pr.qty)-qty)}else{pr.qty-=qty}
+ const inv={id:id(),kind:'Sales',date:$('svDate').value||today(),no:$('svNo').value||'INV-'+id(),party:p.name,partyId:p.id,detail:pr.name+' — '+$('svDetail').value,productId:pr.id,fcl,qty,rate,total,paid};
+ db.invoices.push(inv);
+ const pa=partyLedgerAccount(p),due=total-paid,lines=[];if(paid)lines.push({account:cashAccount(),debit:paid,credit:0});if(due)lines.push({account:pa,debit:due,credit:0});lines.push({account:'4000',debit:0,credit:total});
+ postAuto(inv.date,inv.no,'Sales invoice — '+p.name+' / '+pr.name,lines);db.vouchers[db.vouchers.length-1].kind='SALES';
+ save();render();alert('Sales voucher aur invoice save ho gaya.');
+}
+const baseRenderForInventory=render;
+const oldJournalForInventory=journal;
+journal=function(){return oldJournalForInventory().replace('<div class="topline"><div><h2>Journal Voucher</h2>','<div class="topline"><div><h2>Journal Voucher</h2>').replace('</div></div><section class="panel"><h3>New Entry</h3>','</div><button class="btn" onclick="go(&quot;inventory&quot;)">Back to Inventory</button></div><section class="panel"><h3>New Entry</h3>')};
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#102b4e"><title>Aziz Ullah & Brother Accountant ERP</title>
+<style>
+:root{--navy:#102b4e;--blue:#1769aa;--gold:#d6a63b;--bg:#f2f5f9;--ink:#1d2b3a;--muted:#68798b;--line:#e1e8ef;--white:#fff}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Arial,sans-serif}header{background:linear-gradient(115deg,#0d223b,#174b76);color:#fff;padding:17px 22px;border-bottom:4px solid var(--gold);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.brand{display:flex;gap:12px;align-items:center}.logo{height:46px;width:46px;border:2px solid var(--gold);border-radius:11px;display:grid;place-items:center;color:var(--gold);font-size:18px;font-weight:bold}.brand h1{font-size:20px;margin:0}.brand small{color:#d8e4f0}.headmeta{font-size:12px;color:#d8e4f0}.layout{display:grid;grid-template-columns:225px 1fr;min-height:calc(100vh - 84px)}aside{background:#fff;border-right:1px solid var(--line);padding:15px 11px}.navlabel{font-size:10px;letter-spacing:1.3px;color:#8998a8;font-weight:bold;padding:9px 10px 5px}.nav button{display:block;width:100%;text-align:left;border:0;background:transparent;color:#40546a;padding:10px;border-radius:8px;margin:2px 0;cursor:pointer;font-weight:600}.nav button:hover,.nav button.active{background:#eaf2f9;color:var(--blue)}main{padding:clamp(14px,3vw,30px);min-width:0}.topline{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:17px}.topline h2{margin:0;font-size:23px}.muted{color:var(--muted)}.small{font-size:12px}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin:14px 0 20px}.card,.panel{background:#fff;border:1px solid var(--line);border-radius:12px;padding:15px;box-shadow:0 3px 12px #183b5a08}.card small{color:var(--muted);font-weight:600}.metric{font-size:23px;font-weight:800;color:var(--navy);margin-top:5px}.panel{margin:13px 0}.panel h3{font-size:16px;margin:0 0 13px}.modules{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:11px}.module{background:white;border:1px solid var(--line);border-top:3px solid var(--gold);border-radius:11px;padding:14px;cursor:pointer}.module:hover{box-shadow:0 7px 18px #16365314;transform:translateY(-1px)}.module b{display:block;margin:5px 0}.module span{font-size:12px;color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:11px}.field label{display:block;font-size:12px;font-weight:bold;color:#526477;margin:0 0 5px}.field input,.field select,.field textarea,input,select{width:100%;padding:9px 10px;border:1px solid #cbd6e0;border-radius:7px;background:#fff;color:var(--ink);font:inherit}.field textarea{min-height:65px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}button{font:inherit;cursor:pointer}.btn{border:0;border-radius:7px;padding:9px 13px;background:#eaf0f5;color:#24435e;font-weight:bold}.btn.primary{background:var(--blue);color:#fff}.btn.gold{background:#f7edcf;color:#72500a}.btn.danger{background:#fae8e7;color:#9b302a}.tablewrap{overflow:auto}table{border-collapse:collapse;width:100%;min-width:590px}th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;font-size:12px;vertical-align:top}th{background:#f5f8fb;color:#56697c;font-size:11px;text-transform:uppercase;position:sticky;top:0}.empty{padding:20px;text-align:center;color:var(--muted);background:#f8fafc;border-radius:8px}.notice{background:#fff7e4;border:1px solid #eed9a4;color:#715315;padding:11px;border-radius:8px;font-size:12px;margin:0 0 14px}.good{color:#18764a;font-weight:bold}.bad{color:#ad3c32;font-weight:bold}.search{max-width:260px}.balance{font-weight:bold}.footer{font-size:11px;color:var(--muted);margin-top:18px}@media(max-width:850px){.layout{grid-template-columns:1fr}aside{border:0;border-bottom:1px solid var(--line);padding:7px}.nav{display:flex;overflow:auto;gap:4px}.navlabel{display:none}.nav button{white-space:nowrap;width:auto;font-size:12px;padding:9px}}@media(max-width:500px){header{padding:13px}.brand h1{font-size:17px}.logo{height:40px;width:40px}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.metric{font-size:19px}}
+</style></head><body>
+<header><div class="brand"><div class="logo">AB</div><div><h1>Aziz Ullah &amp; Brother</h1><small>ACCOUNTANT ERP · FINANCE · INVENTORY</small></div></div><div class="headmeta">Business Management System<br><span id="today"></span></div></header>
+<div class="layout"><aside><div class="navlabel">MAIN MENU</div><nav class="nav" id="nav"></nav></aside><main id="main"></main></div>
+<script>
+const KEY='aub_accountant_erp_v2';
+const blank=()=>({accounts:[
+{id:'1000',name:'Cash in Hand',type:'Asset',opening:0},{id:'1010',name:'Bank Account',type:'Asset',opening:0},{id:'1100',name:'Accounts Receivable',type:'Asset',opening:0},{id:'1200',name:'Inventory',type:'Asset',opening:0},{id:'2000',name:'Accounts Payable',type:'Liability',opening:0},{id:'3000',name:'Capital',type:'Equity',opening:0},{id:'4000',name:'Sales Income',type:'Income',opening:0},{id:'5000',name:'Purchase / Cost of Goods',type:'Expense',opening:0},{id:'5100',name:'General Expenses',type:'Expense',opening:0}],
+parties:[],products:[],vouchers:[],invoices:[],expenses:[],cheques:[],transfers:[],currencies:[],stockMoves:[],settings:{business:'Aziz Ullah & Brother',fyStart:'07-01'},});
+let db;try{db=JSON.parse(localStorage.getItem(KEY))||blank()}catch(e){db=blank()}
+for(const [k,v] of Object.entries(blank()))if(db[k]===undefined)db[k]=v;\nlet partyCodeMax=0;db.parties.forEach(p=>{let m=String(p.code||'').match(/^PTY-(\\d+)$/);if(m)partyCodeMax=Math.max(partyCodeMax,Number(m[1]))});db.parties.forEach(p=>{if(!p.code){partyCodeMax++;p.code='PTY-'+String(partyCodeMax).padStart(4,'0')}});
+let page='dashboard';
+const menu=[['Dashboard','dashboard'],['Chart of Accounts','accounts'],['Party Ledger','parties'],['Journal Voucher','journal'],['Cash & Bank','cash'],['Sales Invoices','sales'],['Purchase Invoices','purchase'],['Expenses','expenses'],['Products & Stock','stock'],['Cheques','cheques'],['Foreign Currency','currency'],['Financial Reports','reports'],['Backup & Settings','backup']];
+const $=id=>document.getElementById(id),fmt=n=>'Rs. '+Number(n||0).toLocaleString('en-PK',{maximumFractionDigits:2}),num=v=>Number(v||0),today=()=>new Date().toISOString().slice(0,10);
+function save(){localStorage.setItem(KEY,JSON.stringify(db))}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function go(p){page=p;render()}
+function nav(){$('nav').innerHTML=menu.map(([n,k])=>'<button class="'+(page===k?'active':'')+'" onclick="go(\''+k+'\')">'+n+'</button>').join('')}
+function rows(a){return a||[]}
+function accountBalance(id){let a=db.accounts.find(x=>x.id===id);let dr=0,cr=0;db.vouchers.forEach(v=>v.lines.forEach(l=>{if(l.account===id){dr+=num(l.debit);cr+=num(l.credit)}}));return num(a?.opening)+dr-cr}
+function totals(){let cash=accountBalance('1000')+accountBalance('1010'),recv=accountBalance('1100'),pay=accountBalance('2000'),sales=db.invoices.filter(x=>x.kind==='Sales').reduce((s,x)=>s+num(x.total),0),purchase=db.invoices.filter(x=>x.kind==='Purchase').reduce((s,x)=>s+num(x.total),0);return{cash,recv,pay,sales,purchase,stock:db.products.reduce((s,p)=>s+num(p.qty)*num(p.cost),0)}}
+function card(label,value){return '<div class="card"><small>'+label+'</small><div class="metric">'+value+'</div></div>'}
+function dashboard(){let t=totals();return '<div class="topline"><div><h2>Business Dashboard</h2><div class="muted small">Accounting overview and quick access</div></div><span class="muted small">'+new Date().toLocaleDateString()+'</span></div><div class="cards">'+card('Cash & Bank',fmt(t.cash))+card('Receivables',fmt(t.recv))+card('Payables',fmt(t.pay))+card('Stock Value',fmt(t.stock))+card('Sales Invoices',fmt(t.sales))+card('Purchase Invoices',fmt(t.purchase))+'</div><section class="panel"><h3>All Modules</h3><div class="modules">'+menu.slice(1).map(([n,k])=>'<div class="module" onclick="go(\''+k+'\')"><b>'+n+'</b><span>Open '+n.toLowerCase()+' module</span></div>').join('')+'</div></section><div class="notice">Important: This first working build saves data in this browser only. Use Backup &amp; Settings to download a backup regularly. Shared cloud sync, login roles and secure multi-device access require Firebase setup and will be connected separately.</div>'}
+function table(headers,body){return '<div class="tablewrap"><table><thead><tr>'+headers.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table></div>'}
+function del(kind,id){if(!confirm('Delete this record?'))return;db[kind]=db[kind].filter(x=>x.id!==id);save();render()}
+function id(){return Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
+function modulePage(title,desc,form,records,heads,body){return '<div class="topline"><div><h2>'+title+'</h2><div class="muted small">'+desc+'</div></div></div><section class="panel"><h3>New Entry</h3>'+form+'</section><section class="panel"><h3>Saved Records ('+records.length+')</h3>'+(records.length?table(heads,body):'<div class="empty">No records yet. Add your first entry above.</div>')+'</section>'}
+function field(name,label,type='text',required=true,opts=[]){let el=type==='select'?'<select name="'+name+'">'+opts.map(x=>'<option value="'+esc(x[0])+'">'+esc(x[1])+'</option>').join('')+'</select>':'<input name="'+name+'" type="'+type+'" '+(type==='number'?'step="any"':'')+' '+(required?'required':'')+'>';return '<div class="field"><label>'+label+'</label>'+el+'</div>'}
+function form(fields,submit='Save Entry'){return '<form class="grid" id="entry">'+fields.join('')+'<div class="field" style="align-self:end"><button class="btn primary" type="submit">'+submit+'</button></div></form>'}
+function accounts(){let body=db.accounts.map(a=>'<tr><td>'+esc(a.id)+'</td><td>'+esc(a.name)+'</td><td>'+a.type+'</td><td>'+fmt(a.opening)+'</td><td class="balance">'+fmt(accountBalance(a.id))+'</td><td><button class="btn danger" onclick="del(\'accounts\',\''+a.id+'\')">Delete</button></td></tr>').join('');return modulePage('Chart of Accounts','Create ledger heads and view balances.',form([field('id','Account Code'),field('name','Account Name'),field('type','Account Type','select',true,['Asset','Liability','Equity','Income','Expense'].map(x=>[x,x])),field('opening','Opening Debit Balance','number')]),db.accounts,['Code','Account','Type','Opening','Current Balance',''],body)}
+function parties(){let body=db.parties.map(p=>'<tr><td><b>'+esc(p.code||'')+'</b></td><td>'+esc(p.name)+'</td><td>'+esc(p.type)+'</td><td>'+esc(p.phone)+'</td><td>'+fmt(p.opening)+'</td><td><button class="btn danger" onclick="del(\\'parties\\',\\''+p.id+'\\')">Delete</button></td></tr>').join('');return modulePage('Party Ledger','Har party ka apna automatic aur unique code.',form([field('name','Party Name'),field('type','Party Type','select',true,['Customer','Supplier','Both'].map(x=>[x,x])),field('phone','Phone'),field('opening','Opening Balance','number')]),db.parties,['Party Code','Party','Type','Phone','Opening',''],body)}
+function journal(){let opts=db.accounts.map(a=>[a.id,a.id+' — '+a.name]);let body=db.vouchers.map(v=>'<tr><td>'+v.date+'</td><td>'+esc(v.ref)+'</td><td>'+esc(v.memo)+'</td><td>'+fmt(v.lines.reduce((s,l)=>s+num(l.debit),0))+'</td><td>'+v.lines.length+' lines</td><td><button class="btn danger" onclick="del(\'vouchers\',\''+v.id+'\')">Delete</button></td></tr>').join('');return modulePage('Journal Voucher','Every voucher must balance: total debit equals total credit.',form([field('date','Date','date'),field('ref','Voucher No.'),field('memo','Narration'),field('debitAccount','Debit Account','select',true,opts),field('debit','Debit Amount','number'),field('creditAccount','Credit Account','select',true,opts),field('credit','Credit Amount','number')],'Post Balanced Voucher'),db.vouchers,['Date','Voucher','Narration','Debit Total','Lines',''],body)}
+function cash(){let body=db.vouchers.flatMap(v=>v.lines.map(l=>'<tr><td>'+v.date+'</td><td>'+esc(v.ref)+'</td><td>'+esc(db.accounts.find(a=>a.id===l.account)?.name||l.account)+'</td><td>'+fmt(l.debit)+'</td><td>'+fmt(l.credit)+'</td></tr>')).join('');return '<div class="topline"><div><h2>Cash &amp; Bank Book</h2><div class="muted small">Cash and bank movements posted through journal vouchers</div></div></div><section class="panel">'+table(['Date','Voucher','Account','Debit','Credit'],body||'<tr><td colspan="5">No cash/bank entries. Post a voucher using Cash in Hand or Bank Account.</td></tr>')+'</section>'}
+function invoices(kind){let key=kind==='Sales'?'sales':'purchase',data=db.invoices.filter(x=>x.kind===kind);let body=data.map(x=>'<tr><td>'+x.date+'</td><td>'+esc(x.no)+'</td><td>'+esc(x.party)+'</td><td>'+fmt(x.total)+'</td><td>'+fmt(x.paid)+'</td><td>'+fmt(num(x.total)-num(x.paid))+'</td><td><button class="btn danger" onclick="del(\'invoices\',\''+x.id+'\')">Delete</button></td></tr>').join('');return modulePage(kind+' Invoices','Invoice register and outstanding amount tracking.',form([field('date','Date','date'),field('no','Invoice Number'),field('party','Party Name'),field('detail','Description'),field('total','Invoice Total','number'),field('paid','Paid / Received','number')]),data,['Date','Invoice','Party','Total','Paid','Balance',''],body)}
+function expenses(){let body=db.expenses.map(x=>'<tr><td>'+x.date+'</td><td>'+esc(x.head)+'</td><td>'+esc(x.detail)+'</td><td>'+fmt(x.amount)+'</td><td><button class="btn danger" onclick="del(\'expenses\',\''+x.id+'\')">Delete</button></td></tr>').join('');return modulePage('Daily Expenses','Record business expenses.',form([field('date','Date','date'),field('head','Expense Head'),field('detail','Description'),field('amount','Amount','number')]),db.expenses,['Date','Head','Description','Amount',''],body)}
+function stock(){let body=db.products.map(p=>'<tr><td>'+esc(p.name)+'</td><td>'+esc(p.category)+'</td><td>'+esc(p.godown)+'</td><td>'+esc(p.fcl)+'</td><td>'+p.qty+'</td><td>'+fmt(p.cost)+'</td><td>'+fmt(num(p.qty)*num(p.cost))+'</td><td><button class="btn danger" onclick="del(\'products\',\''+p.id+'\')">Delete</button></td></tr>').join('');return modulePage('Products & Stock','Product master with quantity, cost, godown and FCL tracking.',form([field('name','Product Name'),field('category','Category'),field('godown','Godown'),field('fcl','FCL / Container No.'),field('qty','Opening Quantity','number'),field('cost','Unit Cost (PKR)','number')]),db.products,['Product','Category','Godown','FCL','Qty','Unit Cost','Stock Value',''],body)}
+function cheques(){let body=db.cheques.map(c=>'<tr><td>'+c.date+'</td><td>'+esc(c.number)+'</td><td>'+esc(c.party)+'</td><td>'+esc(c.bank)+'</td><td>'+fmt(c.amount)+'</td><td>'+esc(c.status)+'</td><td><button class="btn danger" onclick="del(\'cheques\',\''+c.id+'\')">Delete</button></td></tr>').join('');return modulePage('Cheque Register','Received, issued, pending and cleared cheques.',form([field('date','Date','date'),field('number','Cheque Number'),field('party','Party'),field('bank','Bank Account'),field('amount','Amount','number'),field('status','Status','select',true,['Received','Issued','Pending','Cleared'].map(x=>[x,x]))]),db.cheques,['Date','Cheque','Party','Bank','Amount','Status',''],body)}
+function currency(){let body=db.currencies.map(c=>'<tr><td>'+c.date+'</td><td>'+c.currency+'</td><td>'+c.rate+'</td><td>'+c.foreign+'</td><td>'+fmt(num(c.rate)*num(c.foreign))+'</td><td>'+esc(c.detail)+'</td><td><button class="btn danger" onclick="del(\'currencies\',\''+c.id+'\')">Delete</button></td></tr>').join('');return modulePage('Foreign Currency Ledger','Track foreign amounts and PKR equivalents.',form([field('date','Date','date'),field('currency','Currency','select',true,['USD','AED','EUR','Other'].map(x=>[x,x])),field('rate','Exchange Rate to PKR','number'),field('foreign','Foreign Amount','number'),field('detail','Description')]),db.currencies,['Date','Currency','Rate','Foreign Amount','PKR Equivalent','Detail',''],body)}
+function reports(){let byType=['Asset','Liability','Equity','Income','Expense'];let lines=db.accounts.map(a=>'<tr><td>'+a.id+'</td><td>'+esc(a.name)+'</td><td>'+a.type+'</td><td>'+fmt(accountBalance(a.id))+'</td></tr>').join('');let debit=db.vouchers.reduce((s,v)=>s+v.lines.reduce((a,l)=>a+num(l.debit),0),0),credit=db.vouchers.reduce((s,v)=>s+v.lines.reduce((a,l)=>a+num(l.credit),0),0);return '<div class="topline"><div><h2>Financial Reports</h2><div class="muted small">Current ledger balances and voucher trial balance</div></div><button class="btn" onclick="window.print()">Print Report</button></div><div class="cards">'+card('Voucher Debits',fmt(debit))+card('Voucher Credits',fmt(credit))+card('Difference',fmt(debit-credit))+card('Income Accounts',db.accounts.filter(a=>a.type==='Income').length)+'</div><section class="panel"><h3>Trial Balance — Ledger Balances</h3>'+(db.accounts.length?table(['Code','Account Head','Type','Balance'],lines):'<div class="empty">No accounts found.</div>')+'</section><div class="notice">Note: This is a starter ledger report. A full audited balance sheet and profit &amp; loss requires complete opening balances and all transactions to be posted through balanced vouchers. Invoice/expense forms currently maintain registers and are not yet automatically posted to the general ledger.</div>'}
+function backup(){return '<div class="topline"><div><h2>Backup &amp; Settings</h2><div class="muted small">Protect your accounting records</div></div></div><section class="panel"><h3>Data Backup</h3><p>Download a complete JSON backup and keep it safe. To restore, select a backup file created by this app.</p><div class="actions"><button class="btn primary" onclick="exportData()">Download Backup</button><label class="btn" style="display:inline-block">Restore Backup<input type="file" accept="application/json,.json" onchange="restoreData(event)" style="display:none"></label></div></section><section class="panel"><h3>Business Settings</h3><div class="field"><label>Business Name</label><input id="businessName" value="'+esc(db.settings.business)+'"></div><div class="field"><label>Financial Year Starts (Pakistan default: 1 July)</label><input value="1 July" disabled></div><button class="btn primary" onclick="db.settings.business=document.getElementById(\'businessName\').value;save();alert(\'Settings saved\')">Save Settings</button></section><div class="notice">Records currently remain on this browser/device. Do not clear browser data without downloading a backup. Cloud sync, user login, access permissions and automatic backups are not connected yet.</div>'}
+function exportData(){let blob=new Blob([JSON.stringify(db,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='AUB-Accountant-Backup-'+today()+'.json';a.click();URL.revokeObjectURL(a.href)}
+function restoreData(e){let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{try{let d=JSON.parse(r.result);if(!d.accounts||!d.vouchers)throw Error();if(confirm('Restore backup? Current browser data will be replaced.')){db=d;save();render();alert('Backup restored')}}catch(err){alert('Invalid backup file')}};r.readAsText(f)}
+function bindForm(){let f=$('entry');if(!f)return;f.addEventListener('submit',e=>{e.preventDefault();let o=Object.fromEntries(new FormData(f).entries());o.id=id();if(page==='accounts'){if(db.accounts.some(a=>a.id===o.id)){alert('Account code already exists');return}o.opening=num(o.opening);db.accounts.push(o)}else if(page==='parties'){o.opening=num(o.opening);o.code=nextPartyCode();db.parties.push(o)}else if(page==='journal'){let dr=num(o.debit),cr=num(o.credit);if(!dr||dr!==cr){alert('Voucher balance nahi hai. Debit aur Credit amount barabar aur zero se zyada hon.');return}db.vouchers.push({id:o.id,date:o.date||today(),ref:o.ref,memo:o.memo,lines:[{account:o.debitAccount,debit:dr,credit:0},{account:o.creditAccount,debit:0,credit:cr}]})}else if(page==='sales'||page==='purchase'){o.kind=page==='sales'?'Sales':'Purchase';o.total=num(o.total);o.paid=num(o.paid);db.invoices.push(o)}else if(page==='expenses'){o.amount=num(o.amount);db.expenses.push(o)}else if(page==='stock'){o.qty=num(o.qty);o.cost=num(o.cost);db.products.push(o)}else if(page==='cheques'){o.amount=num(o.amount);db.cheques.push(o)}else if(page==='currency'){o.rate=num(o.rate);o.foreign=num(o.foreign);db.currencies.push(o)}save();render()})}
+
+function postAuto(date,ref,memo,lines){let dr=lines.reduce((s,l)=>s+num(l.debit),0),cr=lines.reduce((s,l)=>s+num(l.credit),0);if(Math.abs(dr-cr)>.005)throw Error('Unbalanced posting');db.vouchers.push({id:id(),date:date||today(),ref,memo,lines})}
+function bindForm(){let f=$('entry');if(!f)return;f.addEventListener('submit',e=>{e.preventDefault();let o=Object.fromEntries(new FormData(f).entries());o.id=id();try{
+if(page==='accounts'){if(db.accounts.some(a=>a.id===o.id)){alert('Account code already exists');return}o.opening=num(o.opening);db.accounts.push(o)}
+else if(page==='parties'){o.opening=num(o.opening);db.parties.push(o)}
+else if(page==='journal'){let dr=num(o.debit),cr=num(o.credit);if(!dr||Math.abs(dr-cr)>.005){alert('Debit aur Credit barabar aur zero se zyada hon.');return}db.vouchers.push({id:o.id,date:o.date||today(),ref:o.ref,memo:o.memo,lines:[{account:o.debitAccount,debit:dr,credit:0},{account:o.creditAccount,debit:0,credit:cr}]})}
+else if(page==='sales'||page==='purchase'){o.kind=page==='sales'?'Sales':'Purchase';o.total=num(o.total);o.paid=num(o.paid);if(o.paid>o.total){alert('Paid amount invoice total se zyada nahi ho sakta.');return}db.invoices.push(o);let due=o.total-o.paid;if(o.kind==='Sales'){let lines=[];if(o.paid)lines.push({account:'1000',debit:o.paid,credit:0});if(due)lines.push({account:'1100',debit:due,credit:0});lines.push({account:'4000',debit:0,credit:o.total});postAuto(o.date,o.no,'Sales invoice — '+o.party,lines)}else{let lines=[{account:'5000',debit:o.total,credit:0}];if(o.paid)lines.push({account:'1000',debit:0,credit:o.paid});if(due)lines.push({account:'2000',debit:0,credit:due});postAuto(o.date,o.no,'Purchase invoice — '+o.party,lines)}}
+else if(page==='expenses'){o.amount=num(o.amount);db.expenses.push(o);postAuto(o.date,'EXP-'+o.id,'Expense — '+o.head,[{account:'5100',debit:o.amount,credit:0},{account:'1000',debit:0,credit:o.amount}])}
+else if(page==='stock'){o.qty=num(o.qty);o.cost=num(o.cost);db.products.push(o)}
+else if(page==='cheques'){o.amount=num(o.amount);db.cheques.push(o)}
+else if(page==='currency'){o.rate=num(o.rate);o.foreign=num(o.foreign);db.currencies.push(o)}
+save();render()
+}catch(err){alert(err.message||'Entry save nahi ho saki')}})}
+function reports(){let groups={Asset:0,Liability:0,Equity:0,Income:0,Expense:0};db.accounts.forEach(a=>{let b=accountBalance(a.id);groups[a.type]=(groups[a.type]||0)+b});let income=groups.Income||0,expense=groups.Expense||0,profit=income-expense,assets=groups.Asset||0,liabilities=groups.Liability||0,equity=(groups.Equity||0)+profit;let debit=db.vouchers.reduce((s,v)=>s+v.lines.reduce((a,l)=>a+num(l.debit),0),0),credit=db.vouchers.reduce((s,v)=>s+v.lines.reduce((a,l)=>a+num(l.credit),0),0);let ledger=db.accounts.map(a=>'<tr><td>'+esc(a.id)+'</td><td>'+esc(a.name)+'</td><td>'+a.type+'</td><td>'+fmt(accountBalance(a.id))+'</td></tr>').join('');return '<div class="topline"><div><h2>Financial Reports</h2><div class="muted small">Based on posted general-ledger transactions</div></div><button class="btn" onclick="window.print()">Print Reports</button></div><div class="cards">'+card('Total Income',fmt(income))+card('Total Expenses',fmt(expense))+card('Net Profit / (Loss)',fmt(profit))+card('Total Assets',fmt(assets))+card('Liabilities',fmt(liabilities))+card('Trial Balance Difference',fmt(debit-credit))+'</div><section class="panel"><h3>Profit &amp; Loss</h3>'+table(['Particular','Amount'], '<tr><td>Income</td><td>'+fmt(income)+'</td></tr><tr><td>Expenses</td><td>'+fmt(expense)+'</td></tr><tr><td><b>Net Profit / (Loss)</b></td><td><b>'+fmt(profit)+'</b></td></tr>')+'</section><section class="panel"><h3>Balance Sheet Summary</h3>'+table(['Particular','Amount'], '<tr><td>Assets</td><td>'+fmt(assets)+'</td></tr><tr><td>Liabilities</td><td>'+fmt(liabilities)+'</td></tr><tr><td>Equity including current profit</td><td>'+fmt(equity)+'</td></tr><tr><td>Liabilities + Equity</td><td>'+fmt(liabilities+equity)+'</td></tr>')+'</section><section class="panel"><h3>Trial Balance / Ledger Balances</h3>'+table(['Code','Account Head','Type','Balance'],ledger)+'</section><div class="notice">Opening balances and all business activity must be entered accurately. This report is a summary; inventory valuation, depreciation, tax, foreign exchange gain/loss and year-end adjustments are not yet automated.</div>'}
+function render(){nav();let views={dashboard,accounts,parties,journal,cash,sales:()=>invoices('Sales'),purchase:()=>invoices('Purchase'),expenses,stock,cheques,currency,reports,backup};$('main').innerHTML=(views[page]||dashboard)();bindForm()}
+
+/* Extended workflows: party receipts/payments, stock movements, cheque status and date-filtered reports */
+for(const k of ['partyTransactions','stockMoves','transfers'])if(!Array.isArray(db[k]))db[k]=[];
+function parties(){
+ const body=db.parties.map(p=>{let bal=num(p.opening)+db.partyTransactions.filter(t=>t.partyId===p.id).reduce((s,t)=>s+(t.kind==='Receive'?-num(t.amount):num(t.amount)),0);return '<tr><td>'+esc(p.name)+'</td><td>'+esc(p.type)+'</td><td>'+esc(p.phone)+'</td><td>'+fmt(p.opening)+'</td><td>'+fmt(bal)+'</td><td><button class="btn danger" onclick="del(\'parties\',\''+p.id+'\')">Delete</button></td></tr>'}).join('');
+ const tx=db.partyTransactions.map(t=>'<tr><td>'+esc(t.date)+'</td><td>'+esc(db.parties.find(p=>p.id===t.partyId)?.name||'Party removed')+'</td><td>'+esc(t.kind)+'</td><td>'+esc(t.method)+'</td><td>'+fmt(t.amount)+'</td><td>'+esc(t.note)+'</td></tr>').join('');
+ return '<div class="topline"><div><h2>Party Ledger</h2><div class="muted small">Party master with receipts and payments history</div></div></div><section class="panel"><h3>Add Party</h3>'+form([field('name','Party Name'),field('type','Party Type','select',true,['Customer','Supplier','Both'].map(x=>[x,x])),field('phone','Phone'),field('opening','Opening Balance','number')])+'</section><section class="panel"><h3>Record Receipt / Payment</h3>'+form([field('date','Date','date'),field('partyId','Party','select',true,db.parties.map(p=>[p.id,p.name])),field('kind','Transaction','select',true,[['Receive','Receive from customer'],['Pay','Pay to supplier']]),field('method','Cash / Bank','select',true,[['1000','Cash'],['1010','Bank']]),field('amount','Amount','number'),field('note','Reference / Note')],'Save Party Transaction')+'</section><section class="panel"><h3>Party Balances</h3>'+table(['Party','Type','Phone','Opening','Current Balance',''],body||'<tr><td colspan="6">No parties added</td></tr>')+'</section><section class="panel"><h3>Receipt / Payment History</h3>'+table(['Date','Party','Type','Method','Amount','Note'],tx||'<tr><td colspan="6">No transactions yet</td></tr>')+'</section>';
+}
+function stock(){
+ const productRows=db.products.map(p=>'<tr><td>'+esc(p.name)+'</td><td>'+esc(p.category)+'</td><td>'+esc(p.godown)+'</td><td>'+esc(p.fcl)+'</td><td>'+num(p.qty)+'</td><td>'+fmt(p.cost)+'</td><td>'+fmt(num(p.qty)*num(p.cost))+'</td><td><button class="btn danger" onclick="del(\'products\',\''+p.id+'\')">Delete</button></td></tr>').join('');
+ const moves=db.stockMoves.map(m=>'<tr><td>'+esc(m.date)+'</td><td>'+esc(db.products.find(p=>p.id===m.productId)?.name||'Product removed')+'</td><td>'+esc(m.kind)+'</td><td>'+num(m.qty)+'</td><td>'+esc(m.from||'—')+'</td><td>'+esc(m.to||'—')+'</td><td>'+esc(m.note)+'</td></tr>').join('');
+ return '<div class="topline"><div><h2>Products & Stock</h2><div class="muted small">Product master and stock movement register</div></div></div><section class="panel"><h3>Add Product</h3>'+form([field('name','Product Name'),field('category','Category'),field('godown','Opening Godown'),field('fcl','FCL / Container No.'),field('qty','Opening Quantity','number'),field('cost','Unit Cost (PKR)','number')],'Save Product')+'</section><section class="panel"><h3>Stock Movement</h3>'+form([field('date','Date','date'),field('productId','Product','select',true,db.products.map(p=>[p.id,p.name])),field('kind','Movement','select',true,[['In','Stock In'],['Out','Stock Out'],['Transfer','Transfer Godown'],['Adjust','Set Quantity']]),field('qty','Quantity','number'),field('from','From Godown'),field('to','To Godown'),field('note','Reference / Note')],'Save Stock Movement')+'</section><section class="panel"><h3>Product Stock</h3>'+table(['Product','Category','Godown','FCL','Qty','Unit Cost','Value',''],productRows||'<tr><td colspan="8">No products</td></tr>')+'</section><section class="panel"><h3>Stock Movement History</h3>'+table(['Date','Product','Type','Qty','From','To','Note'],moves||'<tr><td colspan="7">No movements yet</td></tr>')+'</section>';
+}
+function cheques(){
+ const body=db.cheques.map(c=>'<tr><td>'+esc(c.date)+'</td><td>'+esc(c.number)+'</td><td>'+esc(c.party)+'</td><td>'+esc(c.bank)+'</td><td>'+fmt(c.amount)+'</td><td><select onchange="setChequeStatus(\''+c.id+'\',this.value)">'+['Received','Issued','Pending','Deposited','Cleared','Bounced','Cancelled'].map(s=>'<option '+(c.status===s?'selected':'')+'>'+s+'</option>').join('')+'</select></td><td><button class="btn danger" onclick="del(\'cheques\',\''+c.id+'\')">Delete</button></td></tr>').join('');
+ return modulePage('Cheque Register','Track cheques and update their status from the list.',form([field('date','Date','date'),field('number','Cheque Number'),field('party','Party'),field('bank','Bank Account'),field('amount','Amount','number'),field('status','Status','select',true,['Received','Issued','Pending','Deposited','Cleared','Bounced','Cancelled'].map(x=>[x,x]))]),db.cheques,['Date','Cheque','Party','Bank','Amount','Status',''],body);
+}
+function setChequeStatus(cid,status){let c=db.cheques.find(x=>x.id===cid);if(c){c.status=status;c.updatedAt=today();save();}}
+function reports(){
+ let from=$('reportFrom')?.value||'',to=$('reportTo')?.value||'';
+ const inRange=d=>(!from||d>=from)&&(!to||d<=to);
+ let vouchers=db.vouchers.filter(v=>inRange(v.date)),groups={Asset:0,Liability:0,Equity:0,Income:0,Expense:0};
+ vouchers.forEach(v=>v.lines.forEach(l=>{let a=db.accounts.find(x=>x.id===l.account);if(a)groups[a.type]=(groups[a.type]||0)+(a.type==='Asset'||a.type==='Expense'?num(l.debit)-num(l.credit):num(l.credit)-num(l.debit))}));
+ let income=groups.Income||0,expense=groups.Expense||0,profit=income-expense;
+ let debit=vouchers.reduce((s,v)=>s+v.lines.reduce((a,l)=>a+num(l.debit),0),0),credit=vouchers.reduce((s,v)=>s+v.lines.reduce((a,l)=>a+num(l.credit),0),0);
+ let ledger=db.accounts.map(a=>'<tr><td>'+esc(a.id)+'</td><td>'+esc(a.name)+'</td><td>'+a.type+'</td><td>'+fmt(accountBalance(a.id))+'</td></tr>').join('');
+ return '<div class="topline"><div><h2>Financial Reports</h2><div class="muted small">Date-filtered voucher activity and current ledger balances</div></div><button class="btn" onclick="window.print()">Print Reports</button></div><section class="panel"><h3>Report Period</h3><div class="grid"><div class="field"><label>From</label><input id="reportFrom" type="date" value="'+esc(from)+'"></div><div class="field"><label>To</label><input id="reportTo" type="date" value="'+esc(to)+'"></div><div class="field" style="align-self:end"><button class="btn primary" onclick="render()">Apply Date Filter</button> <button class="btn" onclick="document.getElementById(\'reportFrom\').value=\'\';document.getElementById(\'reportTo\').value=\'\';render()">Clear</button></div></div></section><div class="cards">'+card('Period Income',fmt(income))+card('Period Expenses',fmt(expense))+card('Period Profit / Loss',fmt(profit))+card('Period Debits',fmt(debit))+card('Period Credits',fmt(credit))+card('Difference',fmt(debit-credit))+'</div><section class="panel"><h3>Profit &amp; Loss (Selected Period)</h3>'+table(['Particular','Amount'],'<tr><td>Income</td><td>'+fmt(income)+'</td></tr><tr><td>Expenses</td><td>'+fmt(expense)+'</td></tr><tr><td><b>Net Profit / (Loss)</b></td><td><b>'+fmt(profit)+'</b></td></tr>')+'</section><section class="panel"><h3>Current Ledger Balances</h3>'+table(['Code','Account','Type','Balance'],ledger)+'</section><div class="notice">Period P&amp;L is calculated from posted vouchers only. Current ledger balances include all dates. Please review opening balances and postings before relying on reports.</div>';
+}
+function bindForm(){
+ let f=$('entry');if(!f)return;
+ f.addEventListener('submit',e=>{e.preventDefault();let o=Object.fromEntries(new FormData(f).entries());try{
+ if(page==='accounts'){let code=String(o.id||'').trim();if(db.accounts.some(a=>a.id===code)){alert('Account code already exists');return}db.accounts.push({id:code,name:o.name,type:o.type,opening:num(o.opening)})}
+ else if(page==='parties' && f.querySelector('[name="partyId"]')){o.id=id();o.amount=num(o.amount);let p=db.parties.find(x=>x.id===o.partyId);if(!p)throw Error('Party select karein');if(o.kind==='Receive'){let ar='1100';postAuto(o.date,'RCV-'+o.id,'Receipt from '+p.name,[{account:o.method,debit:o.amount,credit:0},{account:ar,debit:0,credit:o.amount}])}else{let ap='2000';postAuto(o.date,'PAY-'+o.id,'Payment to '+p.name,[{account:ap,debit:o.amount,credit:0},{account:o.method,debit:0,credit:o.amount}])}db.partyTransactions.push(o)}
+ else if(page==='parties'){o.id=id();o.opening=num(o.opening);db.parties.push(o)}
+ else if(page==='journal'){o.id=id();let dr=num(o.debit),cr=num(o.credit);if(!dr||Math.abs(dr-cr)>.005)throw Error('Debit aur Credit barabar aur zero se zyada hon');db.vouchers.push({id:o.id,date:o.date||today(),ref:o.ref,memo:o.memo,lines:[{account:o.debitAccount,debit:dr,credit:0},{account:o.creditAccount,debit:0,credit:cr}]})}
+ else if(page==='sales'||page==='purchase'){o.id=id();o.kind=page==='sales'?'Sales':'Purchase';o.total=num(o.total);o.paid=num(o.paid);if(o.paid>o.total)throw Error('Paid amount invoice total se zyada nahi ho sakta');let due=o.total-o.paid;db.invoices.push(o);if(o.kind==='Sales'){let lines=[];if(o.paid)lines.push({account:'1000',debit:o.paid,credit:0});if(due)lines.push({account:'1100',debit:due,credit:0});lines.push({account:'4000',debit:0,credit:o.total});postAuto(o.date,o.no,'Sales invoice — '+o.party,lines)}else{let lines=[{account:'5000',debit:o.total,credit:0}];if(o.paid)lines.push({account:'1000',debit:0,credit:o.paid});if(due)lines.push({account:'2000',debit:0,credit:due});postAuto(o.date,o.no,'Purchase invoice — '+o.party,lines)}}
+ else if(page==='expenses'){o.id=id();o.amount=num(o.amount);db.expenses.push(o);postAuto(o.date,'EXP-'+o.id,'Expense — '+o.head,[{account:'5100',debit:o.amount,credit:0},{account:'1000',debit:0,credit:o.amount}])}
+ else if(page==='stock' && f.querySelector('[name="productId"]')){let p=db.products.find(x=>x.id===o.productId);if(!p)throw Error('Product select karein');o.id=id();o.qty=num(o.qty);let q=o.qty;if(o.kind==='Out'&&q>num(p.qty))throw Error('Available stock se zyada issue nahi kar sakte');if(o.kind==='In')p.qty=num(p.qty)+q;else if(o.kind==='Out')p.qty=num(p.qty)-q;else if(o.kind==='Adjust')p.qty=q;else if(o.kind==='Transfer'){if(!o.from||!o.to)throw Error('From aur To godown likhein');p.godown=o.to}db.stockMoves.push(o)}
+ else if(page==='stock'){o.id=id();o.qty=num(o.qty);o.cost=num(o.cost);db.products.push(o)}
+ else if(page==='cheques'){o.id=id();o.amount=num(o.amount);db.cheques.push(o)}
+ else if(page==='currency'){o.id=id();o.rate=num(o.rate);o.foreign=num(o.foreign);db.currencies.push(o)}
+ save();render();
+ }catch(err){alert(err.message||'Entry save nahi ho saki')}});
+}
+
+
+/* Final usability batch: invoice search/print, exportable reports, stock transfer validation, and currency gain/loss */
+function invoices(kind){
+ const data=db.invoices.filter(x=>x.kind===kind);
+ const body=data.map(x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.no)+'</td><td>'+esc(x.party)+'</td><td>'+esc(x.detail)+'</td><td>'+fmt(x.total)+'</td><td>'+fmt(x.paid)+'</td><td>'+fmt(num(x.total)-num(x.paid))+'</td><td><button class="btn" onclick="printInvoice(\''+x.id+'\')">Print</button> <button class="btn danger" onclick="del(\'invoices\',\''+x.id+'\')">Delete</button></td></tr>').join('');
+ return '<div class="topline"><div><h2>'+kind+' Invoices</h2><div class="muted small">Search, print and track outstanding balances</div></div><input class="search" id="invoiceSearch" placeholder="Search invoice / party / detail" oninput="filterTable(this.value)"></div><section class="panel"><h3>New '+kind+' Invoice</h3>'+form([field('date','Date','date'),field('no','Invoice Number'),field('party','Party Name'),field('detail','Description'),field('total','Invoice Total','number'),field('paid','Paid / Received','number')])+'</section><section class="panel"><h3>Invoice Register ('+data.length+')</h3>'+table(['Date','Invoice','Party','Description','Total','Paid','Balance','Actions'],body||'<tr><td colspan="8">No invoices yet</td></tr>')+'</section>';
+}
+function filterTable(q){let term=String(q||'').toLowerCase();document.querySelectorAll('#main tbody tr').forEach(tr=>tr.style.display=tr.innerText.toLowerCase().includes(term)?'':'none')}
+function printInvoice(invoiceId){
+ let x=db.invoices.find(v=>v.id===invoiceId);if(!x)return;
+ let w=window.open('','_blank');if(!w){alert('Print window blocked. Browser popups allow karein.');return}
+ w.document.write('<!doctype html><html><head><title>Invoice '+esc(x.no)+'</title><style>body{font:16px Arial;padding:35px;color:#172b40}h1{color:#102b4e}table{width:100%;border-collapse:collapse;margin-top:25px}td,th{border:1px solid #bbb;padding:12px;text-align:left}.total{text-align:right;font-weight:bold;margin-top:25px}</style></head><body><h1>'+esc(db.settings.business||'Aziz Ullah & Brother')+'</h1><h2>'+x.kind+' Invoice</h2><p>Date: '+esc(x.date)+'<br>Invoice No: '+esc(x.no)+'<br>Party: '+esc(x.party)+'</p><table><tr><th>Description</th><th>Amount</th></tr><tr><td>'+esc(x.detail)+'</td><td>'+fmt(x.total)+'</td></tr></table><p>Paid / Received: '+fmt(x.paid)+'</p><p class="total">Balance: '+fmt(num(x.total)-num(x.paid))+'</p><script>window.onload=()=>window.print()<\/script></body></html>');w.document.close();
+}
+function currency(){
+ const body=db.currencies.map(c=>'<tr><td>'+esc(c.date)+'</td><td>'+esc(c.currency)+'</td><td>'+num(c.rate)+'</td><td>'+num(c.foreign)+'</td><td>'+fmt(num(c.rate)*num(c.foreign))+'</td><td>'+fmt(num(c.settleRate))+'</td><td>'+fmt((num(c.settleRate)-num(c.rate))*num(c.foreign))+'</td><td>'+esc(c.detail)+'</td><td><button class="btn danger" onclick="del(\'currencies\',\''+c.id+'\')">Delete</button></td></tr>').join('');
+ return modulePage('Foreign Currency Ledger','Track foreign amount, original PKR value, settlement rate and estimated exchange gain/loss.',form([field('date','Date','date'),field('currency','Currency','select',true,['USD','AED','EUR','Other'].map(x=>[x,x])),field('rate','Original Exchange Rate to PKR','number'),field('foreign','Foreign Amount','number'),field('settleRate','Settlement / Current Rate (PKR)','number'),field('detail','Description')]),db.currencies,['Date','Currency','Original Rate','Foreign Amount','Original PKR','Settle Rate','Gain / (Loss)','Detail',''],body);
+}
+function exportReport(){
+ let lines=[['Account Code','Account Name','Type','Balance'],...db.accounts.map(a=>[a.id,a.name,a.type,accountBalance(a.id)])];
+ let csv=lines.map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');
+ let blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='AUB-Ledger-Report-'+today()+'.csv';a.click();URL.revokeObjectURL(a.href);
+}
+const priorReports=reports;
+function reports(){
+ let html=priorReports();
+ return html.replace('<button class="btn" onclick="window.print()">Print Reports</button>','<div><button class="btn" onclick="window.print()">Print Reports</button> <button class="btn primary" onclick="exportReport()">Export CSV</button></div>');
+}
+
+
+/* New Ledger Account: grouped heads and FCL-wise product ledgers */
+if(!Array.isArray(db.ledgerHeads))db.ledgerHeads=[];
+if(!Array.isArray(db.fclStocks))db.fclStocks=[];
+menu.splice(2,0,['New Ledger Account','newledger']);
+const ledgerMainHeads=['Current Assets','General Expenses','Product','Sales and Other Income'];
+const currentSubHeads=['Bank','Trading Parties','Property','Truck','Qerz Party','Dubai Property','Currency Accounts'];
+function ledgerSubOptions(main){
+ if(main==='Current Assets')return currentSubHeads;
+ if(main==='General Expenses')return ['General Expenses'];
+ if(main==='Product')return db.products.map(p=>p.name).concat(['Add New Product']).filter((v,i,a)=>a.indexOf(v)===i);
+ if(main==='Sales and Other Income')return ['Sales','Other Income'];
+ return [];
+}
+function newledger(){
+ const opts=ledgerMainHeads.map(x=>'<option>'+x+'</option>').join('');
+ return '<div class="topline"><div><h2>New Ledger Account</h2><div class="muted small">Pehle Main Head select karein, phir Sub Head ke andar apna ledger account banayein.</div></div></div>'+
+ '<section class="panel"><h3>Create New Ledger Account</h3><div class="grid">'+
+ '<div class="field"><label>1. Main Head of A/C</label><select id="ledgerMain" onchange="refreshLedgerSub()">'+opts+'</select></div>'+
+ '<div class="field"><label>2. Sub Head of A/C</label><select id="ledgerSub" onchange="ledgerSubChanged()"></select></div>'+
+ '<div class="field" id="ledgerNameWrap"><label>Account / Party Name</label><input id="ledgerName" placeholder="Misal: HBL, MCB, Party name, Property name"></div>'+
+ '<div class="field" id="ledgerOpeningWrap"><label>Opening Balance (PKR)</label><input id="ledgerOpening" type="number" step="any" value="0"></div>'+
+ '<div class="field" id="ledgerProductWrap" style="display:none"><label>New Product Name</label><input id="ledgerProductName" placeholder="Misal: Maghaz Badam"></div>'+
+ '</div><div class="actions"><button class="btn primary" onclick="saveNewLedger()">Save Ledger Account</button></div></section>'+
+ '<section class="panel"><h3>Closing Balance by Head</h3><div class="muted small">Har main head aur sub head ka total yahan nazar aaye ga.</div><div id="closingByHead"></div></section>'+
+ '<section class="panel"><h3>Created Ledger Accounts</h3><div id="createdLedgerList"></div></section>';
+}
+function refreshLedgerSub(){
+ const m=$('ledgerMain').value, s=$('ledgerSub');
+ s.innerHTML=ledgerSubOptions(m).map(x=>'<option>'+esc(x)+'</option>').join('');
+ ledgerSubChanged(); 
+}
+function ledgerSubChanged(){
+ const m=$('ledgerMain').value,s=$('ledgerSub').value,prod=m==='Product';
+ $('ledgerProductWrap').style.display=prod&&s==='Add New Product'?'block':'none';
+ $('ledgerNameWrap').style.display=prod?'none':'block';
+ $('ledgerOpeningWrap').style.display=prod?'none':'block';
+}
+function saveNewLedger(){
+ const main=$('ledgerMain').value,sub=$('ledgerSub').value;
+ let name=main==='Product'?(sub==='Add New Product'?$('ledgerProductName').value.trim():sub):$('ledgerName').value.trim();
+ if(!name){alert('Account ya product ka naam likhein.');return}
+ if(main==='Product'){
+  let p=db.products.find(x=>x.name.toLowerCase()===name.toLowerCase());
+  if(!p){p={id:id(),name,category:'Product',godown:'',fcl:'',qty:0,cost:0};db.products.push(p)}
+  if(!db.ledgerHeads.some(x=>x.main===main&&x.name.toLowerCase()===name.toLowerCase()))db.ledgerHeads.push({id:id(),main,sub:name,name,type:'Product',opening:0});
+  save();render();openProductLedger(p.id);return;
+ }
+ const type=main==='Current Assets'?'Asset':main==='General Expenses'?'Expense':'Income';
+ const opening=num($('ledgerOpening').value);
+ if(db.ledgerHeads.some(x=>x.main===main&&x.sub===sub&&x.name.toLowerCase()===name.toLowerCase())){alert('Ye ledger account pehle se mojood hai.');return}
+ const item={id:id(),main,sub,name,type,opening};
+ db.ledgerHeads.push(item);
+ db.accounts.push({id:'L'+item.id,name,type,opening,mainHead:main,subHead:sub});
+ save();render();
+}
+function openProductLedger(productId){
+ const p=db.products.find(x=>x.id===productId);if(!p)return;
+ page='productledger';render();
+}
+function productledger(){
+ const p=db.products.find(x=>x.id===window.activeProductLedger); 
+ if(!p)return '<section class="panel"><h3>Product select nahi hua</h3><button class="btn" onclick="go(\'newledger\')">Back</button></section>';
+ const arr=db.fclStocks.filter(x=>x.productId===p.id);
+ const body=arr.map(x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.fcl)+'</td><td>'+esc(x.godown)+'</td><td>'+num(x.qty)+'</td><td>'+fmt(x.cost)+'</td><td>'+fmt(num(x.qty)*num(x.cost))+'</td><td><button class="btn danger" onclick="deleteFclStock(\''+x.id+'\')">Delete</button></td></tr>').join('');
+ return '<div class="topline"><div><h2>'+esc(p.name)+' — FCL Ledger</h2><div class="muted small">Har FCL / container ka stock alag record hoga.</div></div><button class="btn" onclick="go(\'newledger\')">Back to Ledger Heads</button></div>'+
+ '<section class="panel"><h3>New FCL Stock Entry</h3><div class="grid">'+
+ '<div class="field"><label>Date</label><input id="fclDate" type="date" value="'+today()+'"></div>'+
+ '<div class="field"><label>FCL / Container No.</label><input id="fclNo" placeholder="Har container ka alag number"></div>'+
+ '<div class="field"><label>Godown</label><input id="fclGodown" placeholder="Godown name"></div>'+
+ '<div class="field"><label>Quantity</label><input id="fclQty" type="number" step="any"></div>'+
+ '<div class="field"><label>Unit Cost (PKR)</label><input id="fclCost" type="number" step="any"></div>'+
+ '</div><div class="actions"><button class="btn primary" onclick="saveFclStock(\''+p.id+'\')">Save FCL Entry</button></div></section>'+
+ '<section class="panel"><h3>'+esc(p.name)+' — FCL-wise Stock ('+arr.length+')</h3>'+table(['Date','FCL No.','Godown','Qty','Unit Cost','Stock Value',''],body||'<tr><td colspan="7">Abhi koi FCL entry nahi.</td></tr>')+
+ '<h3>Product Total Closing Stock</h3><div class="metric">'+fmt(arr.reduce((s,x)=>s+num(x.qty)*num(x.cost),0))+'</div></section>';
+}
+function saveFclStock(pid){
+ const fcl=$('fclNo').value.trim(),qty=num($('fclQty').value),cost=num($('fclCost').value);
+ if(!fcl||qty<=0){alert('FCL number aur quantity zaroor likhein.');return}
+ if(db.fclStocks.some(x=>x.productId===pid&&x.fcl.toLowerCase()===fcl.toLowerCase())){alert('Is product ka ye FCL pehle se mojood hai. Naya FCL number likhein.');return}
+ db.fclStocks.push({id:id(),productId:pid,date:$('fclDate').value||today(),fcl,godown:$('fclGodown').value.trim(),qty,cost});
+ save();render();
+}
+function deleteFclStock(stockId){if(!confirm('Is FCL ka record delete karna hai?'))return;db.fclStocks=db.fclStocks.filter(x=>x.id!==stockId);save();render()}
+function closingHeadHtml(){
+ const groups=ledgerMainHeads.map(main=>{
+  const heads=db.ledgerHeads.filter(x=>x.main===main);
+  let rowsHtml=heads.map(h=>{
+   let raw=accountBalance('L'+h.id),bal=h.type==='Product'?db.fclStocks.filter(x=>x.productId===db.products.find(p=>p.name===h.name)?.id).reduce((s,x)=>s+num(x.qty)*num(x.cost),0):(h.type==='Income'? -raw:raw);
+   return '<tr><td>'+esc(h.sub)+'</td><td>'+esc(h.name)+'</td><td>'+fmt(bal)+'</td><td>'+(h.type==='Product'?'<button class="btn" onclick="openProductLedger(\''+(db.products.find(p=>p.name===h.name)?.id||'')+'\')">Open FCL</button>':'')+'</td></tr>';
+  }).join('');
+  const total=heads.reduce((s,h)=>s+(h.type==='Product'?db.fclStocks.filter(x=>x.productId===db.products.find(p=>p.name===h.name)?.id).reduce((a,x)=>a+num(x.qty)*num(x.cost),0):(h.type==='Income'?-accountBalance('L'+h.id):accountBalance('L'+h.id))),0);
+  return '<section class="panel"><h3>'+main+' — Closing Balance: '+fmt(total)+'</h3>'+table(['Sub Head','Ledger Account','Closing Balance',''],rowsHtml||'<tr><td colspan="4">No ledger account created yet.</td></tr>')+'</section>';
+ }).join('');
+ return groups;
+}
+function renderCreatedLedgers(){
+ const rows=db.ledgerHeads.map(h=>'<tr><td>'+esc(h.main)+'</td><td>'+esc(h.sub)+'</td><td>'+esc(h.name)+'</td><td>'+h.type+'</td><td>'+fmt(h.opening||0)+'</td><td>'+(h.type==='Product'?'<button class="btn primary" onclick="openProductLedger(\''+(db.products.find(p=>p.name===h.name)?.id||'')+'\')">Open FCL Entries</button>':'')+'</td></tr>').join('');
+ return table(['Main Head','Sub Head','Account Name','Type','Opening',''],rows||'<tr><td colspan="6">No new ledger accounts yet.</td></tr>');
+}
+const oldRenderLedger=render;
+render=function(){
+ if(page==='productledger'){nav();$('main').innerHTML=productledger();return}
+ if(page==='newledger'){
+  nav();$('main').innerHTML=newledger();refreshLedgerSub();
+  $('closingByHead').innerHTML=closingHeadHtml();
+  $('createdLedgerList').innerHTML=renderCreatedLedgers();return;
+ }
+ oldRenderLedger();
+};
+const oldOpenProductLedger=openProductLedger;
+openProductLedger=function(pid){window.activeProductLedger=pid;page='productledger';render()};
+const oldNavMenu=menu;
+
+
+/* Inventory workspace: six accounting and stock boards */
+menu.splice(1,menu.length-1,['Inventory','inventory'],['Cash & Bank','cash'],['Financial Reports','reports'],['Backup & Settings','backup']);
+if(!Array.isArray(db.punched))db.punched=[];
+
+function partyLedger(){
+ const pid=window.partyLedgerSelected||db.parties[0]?.id||'',p=db.parties.find(x=>x.id===pid);
+ const from=window.partyLedgerFrom||'',to=window.partyLedgerTo||'';
+ if(!p)return '<div class="topline"><h2>Party Account Ledger</h2><button class="btn" onclick="go(\\'inventory\\')">Back</button></div><section class="panel"><div class="empty">Pehle Party Ledger mein party add karein.</div></section>';
+ const accId='PTY'+p.id,acc=db.accounts.find(a=>a.id===accId),opening=num(acc?.opening??p.opening),supplier=p.type==='Supplier';
+ let signedOpening=supplier?-opening:opening,tx=[];
+ db.vouchers.forEach(v=>(v.lines||[]).forEach(l=>{if(l.account===accId)tx.push({date:v.date||'',ref:v.ref||'',memo:v.memo||'',debit:num(l.debit),credit:num(l.credit)})}));
+ tx.sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.ref).localeCompare(String(b.ref)));
+ let carry=signedOpening;tx.filter(x=>(!from||x.date<from)).forEach(x=>carry+=x.debit-x.credit);
+ const visible=tx.filter(x=>(!from||x.date>=from)&&(!to||x.date<=to));let bal=carry;
+ const body=visible.map(x=>{bal+=x.debit-x.credit;let n=supplier?-bal:bal;return '<tr><td>'+esc(x.date)+'</td><td>'+esc(x.ref)+'</td><td>'+esc(x.memo)+'</td><td>'+fmt(x.debit)+'</td><td>'+fmt(x.credit)+'</td><td><b>'+fmt(Math.abs(n))+' '+(n>=0?(supplier?'Cr':'Dr'):(supplier?'Dr':'Cr'))+'</b></td></tr>'}).join('');
+ const no=supplier?-carry:carry,nc=supplier?-bal:bal;
+ const side=n=>(n>=0?(supplier?'Cr':'Dr'):(supplier?'Dr':'Cr'));
+ return '<div class="topline"><div><h2>Party Account Ledger</h2><div class="muted small">Party-wise debit, credit aur running balance.</div></div><button class="btn" onclick="go(\\'inventory\\')">Back to Inventory</button></div><section class="panel"><div class="grid"><div class="field"><label>Select Party</label><select id="plParty" onchange="window.partyLedgerSelected=this.value;render()">'+db.parties.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===pid?'selected':'')+'>'+esc((x.code?x.code+' — ':'')+x.name)+'</option>').join('')+'</select></div><div class="field"><label>From Date</label><input id="plFrom" type="date" value="'+esc(from)+'"></div><div class="field"><label>To Date</label><input id="plTo" type="date" value="'+esc(to)+'"></div></div><div class="actions"><button class="btn primary" onclick="window.partyLedgerFrom=document.getElementById(\\'plFrom\\').value;window.partyLedgerTo=document.getElementById(\\'plTo\\').value;render()">Show Account</button><button class="btn" onclick="window.partyLedgerFrom=\\'\\';window.partyLedgerTo=\\'\\';render()">Clear Dates</button><button class="btn" onclick="window.print()">Print Ledger</button></div></section><div class="cards">'+card('Party Code',esc(p.code||''))+card('Opening Balance',fmt(Math.abs(no))+' '+side(no))+card('Total Debit',fmt(visible.reduce((a,x)=>a+x.debit,0)))+card('Total Credit',fmt(visible.reduce((a,x)=>a+x.credit,0)))+card('Closing Balance',fmt(Math.abs(nc))+' '+side(nc))+'</div><section class="panel"><h3>'+esc(p.name)+' — Account Statement</h3>'+table(['Date','Voucher No.','Details','Debit','Credit','Running Balance'],body||'<tr><td colspan="6">Is date range mein koi entry nahi.</td></tr>')+'</section>';
+}
+function inventory(){
+ const tiles=[
+ ['New Ledger A/C','newledger','Create main heads and sub-ledgers'],
+ ['JV Voucher','journal','Debit aur credit ki cross entry'],
+ ['CR Voucher','crvoucher','Cash receive: Cash debit, Party credit'],
+ ['CP Voucher','cpvoucher','Cash payment: Party debit, Cash credit'],
+ ['Punched Voucher','punched','FCL purchase / inward stock entry'],
+ ['Sales Voucher','salesvoucher','Party ko maal sale karein aur invoice banayein'],\n ['Party Account Ledger','partyledger','Har party ka debit, credit aur closing balance check karein']
  ];
  return '<div class="topline"><div><h2>Inventory</h2><div class="muted small">Accounting & inventory work boards</div></div></div><div class="modules">'+tiles.map((t,i)=>'<div class="module" onclick="go(\''+t[1]+'\')"><b>'+ (i+1)+'. '+t[0]+'</b><span>'+t[2]+'</span></div>').join('')+'</div>';
 }
@@ -327,6 +687,7 @@ const baseRenderForInventory=render;
 const oldJournalForInventory=journal;
 journal=function(){return oldJournalForInventory().replace('<div class="topline"><div><h2>Journal Voucher</h2>','<div class="topline"><div><h2>Journal Voucher</h2>').replace('</div></div><section class="panel"><h3>New Entry</h3>','</div><button class="btn" onclick="go(&quot;inventory&quot;)">Back to Inventory</button></div><section class="panel"><h3>New Entry</h3>')};
 render=function(){
+ if(page==='partyledger'){nav();$('main').innerHTML=partyLedger();return}
  if(page==='inventory'){nav();$('main').innerHTML=inventory();return}
  if(page==='crvoucher'){nav();$('main').innerHTML=crvoucher();return}
  if(page==='cpvoucher'){nav();$('main').innerHTML=cpvoucher();return}
