@@ -220,10 +220,10 @@ function closingHeadHtml(){
  const groups=ledgerMainHeads.map(main=>{
   const heads=db.ledgerHeads.filter(x=>x.main===main);
   let rowsHtml=heads.map(h=>{
-   let bal=h.type==='Product'?db.fclStocks.filter(x=>x.productId===db.products.find(p=>p.name===h.name)?.id).reduce((s,x)=>s+num(x.qty)*num(x.cost),0):accountBalance('L'+h.id);
+   let raw=accountBalance('L'+h.id),bal=h.type==='Product'?db.fclStocks.filter(x=>x.productId===db.products.find(p=>p.name===h.name)?.id).reduce((s,x)=>s+num(x.qty)*num(x.cost),0):(h.type==='Income'? -raw:raw);
    return '<tr><td>'+esc(h.sub)+'</td><td>'+esc(h.name)+'</td><td>'+fmt(bal)+'</td><td>'+(h.type==='Product'?'<button class="btn" onclick="openProductLedger(\''+(db.products.find(p=>p.name===h.name)?.id||'')+'\')">Open FCL</button>':'')+'</td></tr>';
   }).join('');
-  const total=heads.reduce((s,h)=>s+(h.type==='Product'?db.fclStocks.filter(x=>x.productId===db.products.find(p=>p.name===h.name)?.id).reduce((a,x)=>a+num(x.qty)*num(x.cost),0):accountBalance('L'+h.id)),0);
+  const total=heads.reduce((s,h)=>s+(h.type==='Product'?db.fclStocks.filter(x=>x.productId===db.products.find(p=>p.name===h.name)?.id).reduce((a,x)=>a+num(x.qty)*num(x.cost),0):(h.type==='Income'?-accountBalance('L'+h.id):accountBalance('L'+h.id))),0);
   return '<section class="panel"><h3>'+main+' — Closing Balance: '+fmt(total)+'</h3>'+table(['Sub Head','Ledger Account','Closing Balance',''],rowsHtml||'<tr><td colspan="4">No ledger account created yet.</td></tr>')+'</section>';
  }).join('');
  return groups;
@@ -234,16 +234,13 @@ function renderCreatedLedgers(){
 }
 const oldRenderLedger=render;
 render=function(){
- if(page==='productledger'){
-  nav();window.activeProductLedger=window.activeProductLedger||'';
-  $('main').innerHTML=productledger();return;
+ if(page==='productledger'){nav();$('main').innerHTML=productledger();return}
+ if(page==='newledger'){
+  nav();$('main').innerHTML=newledger();refreshLedgerSub();
+  $('closingByHead').innerHTML=closingHeadHtml();
+  $('createdLedgerList').innerHTML=renderCreatedLedgers();return;
  }
  oldRenderLedger();
- if(page==='newledger'){
-  refreshLedgerSub();
-  $('closingByHead').innerHTML=closingHeadHtml();
-  $('createdLedgerList').innerHTML=renderCreatedLedgers();
- }
 };
 const oldOpenProductLedger=openProductLedger;
 openProductLedger=function(pid){window.activeProductLedger=pid;page='productledger';render()};
