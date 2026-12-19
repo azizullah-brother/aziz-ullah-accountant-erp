@@ -360,10 +360,67 @@ function saveSalesVoucher(){
  postAuto(inv.date,inv.no,'Sales invoice — '+p.name+' / '+pr.name,lines);db.vouchers[db.vouchers.length-1].kind='SALES';
  save();render();alert('Sales voucher aur invoice save ho gaya.');
 }
+
+/* JV Voucher: compact centered foreign-currency + PKR double-entry board */
+function journal(){
+ const entries=db.vouchers.filter(v=>v.kind==='JV');
+ const partyRows=entries.map(v=>'<tr><td>'+esc(v.date)+'</td><td>'+esc(v.ref)+'</td><td>'+esc(v.partyName||'')+'</td><td>'+esc(v.pageNo||'')+'</td><td>'+esc(v.memo||'')+'</td><td>$ '+num(v.foreignAmount).toLocaleString()+'</td><td>'+fmt(v.lines.reduce((a,l)=>a+num(l.debit),0))+'</td><td>'+fmt(v.lines.reduce((a,l)=>a+num(l.credit),0))+'</td><td><button class="btn danger" onclick="deleteJV(\''+v.id+'\')">Delete</button></td></tr>').join('');
+ const partyOpts=db.parties.map(p=>'<option value="'+esc(p.id)+'">'+esc((p.code?p.code+' — ':'')+p.name)+'</option>').join('');
+ const otherOpts=db.accounts.filter(a=>!String(a.id).startsWith('PTY')).map(a=>'<option value="'+esc(a.id)+'">'+esc(a.id+' — '+a.name)+'</option>').join('');
+ return '<div style="max-width:900px;margin:22px auto 45px;padding:0 12px"><div class="topline"><div><h2>JV Voucher</h2><div class="muted small">Dollar amount alag, Debit / Credit Pakistani Rupees mein</div></div><button class="btn" onclick="go(\'inventory\')">Back to Inventory</button></div>'+
+ '<section class="panel" style="max-width:790px;margin:26px auto;padding:22px;border-radius:15px;box-shadow:0 8px 28px #183b5a12"><div style="text-align:center;margin-bottom:17px"><b style="font-size:17px;color:var(--navy)">JOURNAL VOUCHER ENTRY</b><div class="muted small">Party select karein, details likhein aur PKR entry post karein</div></div>'+
+ '<div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:13px">'+
+ '<div class="field"><label>Date</label><input id="jvDate" type="date" value="'+today()+'"></div>'+
+ '<div class="field"><label>Voucher No.</label><input id="jvNo" placeholder="JV-001"></div>'+
+ '<div class="field"><label>Party Code / Party</label><select id="jvParty" onchange="updateJVBalance()"><option value="">Select Party</option>'+partyOpts+'</select></div>'+
+ '<div class="field"><label>Search Party</label><input id="jvSearch" placeholder="Party ka naam ya code likhein" oninput="filterJVParties(this.value)"></div>'+
+ '<div class="field" style="grid-column:1/-1"><label>Party Current Balance (PKR)</label><input id="jvBalance" readonly placeholder="Party select karne par balance nazar aayega"></div>'+
+ '<div class="field"><label>Page Number</label><input id="jvPage" placeholder="Page number"></div>'+
+ '<div class="field"><label>Dollar Amount ($)</label><input id="jvDollar" type="number" min="0" step="any" placeholder="Foreign currency"></div>'+
+ '<div class="field" style="grid-column:1/-1"><label>Remarks / Entry Details</label><textarea id="jvRemarks" rows="3" style="min-height:82px" placeholder="Entry ki tafseel likhein"></textarea></div>'+
+ '<div class="field"><label>Party Debit (PKR)</label><input id="jvDebit" type="number" min="0" step="any" placeholder="0.00"></div>'+
+ '<div class="field"><label>Party Credit (PKR)</label><input id="jvCredit" type="number" min="0" step="any" placeholder="0.00"></div>'+
+ '<div class="field" style="grid-column:1/-1"><label>Opposite Account</label><select id="jvOpposite"><option value="">Select opposite account</option>'+otherOpts+'</select></div>'+
+ '</div><div class="notice" style="margin-top:14px">Opposite account mein isi PKR amount ki ulat entry automatic post hogi. Misal: Party Credit ho to doosra account Debit hoga.</div>'+
+ '<div class="actions" style="justify-content:center"><button class="btn primary" style="min-width:170px;padding:11px 20px" onclick="saveJV()">Save JV Entry</button><button class="btn" onclick="clearJV()">Clear</button></div></section>'+
+ '<section class="panel"><h3>JV Saved Entries ('+entries.length+')</h3>'+(entries.length?table(['Date','Voucher','Party','Page','Remarks','Dollar','Debit (PKR)','Credit (PKR)',''],partyRows):'<div class="empty">Abhi koi JV entry save nahi hui.</div>')+'</section></div>';
+}
+function filterJVParties(q){
+ const sel=$('jvParty');if(!sel)return;const old=sel.value,term=String(q||'').toLowerCase();
+ const matches=db.parties.filter(p=>(String(p.code||'')+' '+p.name).toLowerCase().includes(term));
+ sel.innerHTML='<option value="">Select Party</option>'+matches.map(p=>'<option value="'+esc(p.id)+'">'+esc((p.code?p.code+' — ':'')+p.name)+'</option>').join('');
+ if(matches.some(p=>p.id===old))sel.value=old;
+ updateJVBalance();
+}
+function updateJVBalance(){
+ const p=db.parties.find(x=>x.id===$('jvParty')?.value);if(!p){if($('jvBalance'))$('jvBalance').value='';return}
+ const b=accountBalance('PTY'+p.id);$('jvBalance').value=fmt(Math.abs(b))+(b>=0?' Dr':' Cr');
+}
+function clearJV(){
+ ['jvNo','jvSearch','jvBalance','jvPage','jvDollar','jvRemarks','jvDebit','jvCredit'].forEach(k=>{if($(k))$(k).value=''});
+ if($('jvParty'))$('jvParty').value='';if($('jvOpposite'))$('jvOpposite').value='';
+ if($('jvDate'))$('jvDate').value=today();
+}
+function saveJV(){
+ const p=db.parties.find(x=>x.id===$('jvParty').value),opp=$('jvOpposite').value;
+ const dr=num($('jvDebit').value),cr=num($('jvCredit').value),dollar=num($('jvDollar').value);
+ if(!p){alert('Party select karein.');return}
+ if(!opp){alert('Opposite Account select karein.');return}
+ if((dr>0)===(cr>0)){alert('Party ke liye Debit ya Credit mein se sirf aik amount likhein.');return}
+ const amount=dr||cr;if(amount<=0){alert('PKR amount likhein.');return}
+ const pa=partyLedgerAccount(p),lines=dr>0?[{account:pa,debit:dr,credit:0},{account:opp,debit:0,credit:dr}]:[{account:pa,debit:0,credit:cr},{account:opp,debit:cr,credit:0}];
+ const ref=$('jvNo').value.trim()||'JV-'+String(entriesNextJV()).padStart(4,'0');
+ db.vouchers.push({id:id(),kind:'JV',date:$('jvDate').value||today(),ref,partyId:p.id,partyName:p.name,pageNo:$('jvPage').value.trim(),foreignAmount:dollar,memo:$('jvRemarks').value.trim(),oppositeAccount:opp,lines});
+ save();render();
+}
+function entriesNextJV(){return db.vouchers.filter(v=>v.kind==='JV').length+1}
+function deleteJV(voucherId){if(!confirm('Is JV entry ko delete karna hai?'))return;db.vouchers=db.vouchers.filter(v=>v.id!==voucherId);save();render()}
+
 const baseRenderForInventory=render;
 const oldJournalForInventory=journal;
 journal=function(){return oldJournalForInventory().replace('<div class="topline"><div><h2>Journal Voucher</h2>','<div class="topline"><div><h2>Journal Voucher</h2>').replace('</div></div><section class="panel"><h3>New Entry</h3>','</div><button class="btn" onclick="go(&quot;inventory&quot;)">Back to Inventory</button></div><section class="panel"><h3>New Entry</h3>')};
 render=function(){
+ if(page==='journal'){nav();$('main').innerHTML=journal();return}
  if(page==='partyledger'){nav();$('main').innerHTML=partyLedger();return}
  if(page==='inventory'){nav();$('main').innerHTML=inventory();return}
  if(page==='crvoucher'){nav();$('main').innerHTML=crvoucher();return}
